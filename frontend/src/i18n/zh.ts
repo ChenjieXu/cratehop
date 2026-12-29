@@ -177,6 +177,7 @@ export default {
     desc: '管理排队、运行中和定时的传输任务',
   },
   hosts: {
+    stale: 'config.yaml 已在 CrateHop 外被修改。请先进入「设置」点击「重新加载」，再继续操作。',
     loadFailed: '无法读取 config.yaml，已暂停写入。请修复配置文件，再到「设置」点「重新加载」。',
     example: '生产环境',
     discard: '取消预览',

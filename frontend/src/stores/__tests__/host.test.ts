@@ -2,10 +2,13 @@ import { createPinia, setActivePinia } from 'pinia'
 import { it, expect, vi } from 'vitest'
 import { ref } from 'vue'
 import { models } from '../../../wailsjs/go/models'
-import { TestConnection, GetHosts, ProbeEndpoint } from '../../../wailsjs/go/main/App'
-import { useHostStore, useEndpointProbe, fingerprintPattern } from '../host'
+import { TestConnection, GetHosts, ProbeEndpoint, UpdateHost, DeleteHost, AddHost } from '../../../wailsjs/go/main/App'
+import { useHostStore, useEndpointProbe, fingerprintPattern, isStaleConfig } from '../host'
 
-vi.mock('../../../wailsjs/go/main/App', () => ({ TestConnection: vi.fn(), GetHosts: vi.fn(), ProbeEndpoint: vi.fn() }))
+vi.mock('../../../wailsjs/go/main/App', () => ({
+  TestConnection: vi.fn(), GetHosts: vi.fn(), ProbeEndpoint: vi.fn(),
+  UpdateHost: vi.fn(), DeleteHost: vi.fn(), AddHost: vi.fn(),
+}))
 
 it('discards a connection result after a target switch', async () => {
   setActivePinia(createPinia())
@@ -35,6 +38,7 @@ it('invalidates connection state on reload even if the host id is unchanged', as
   await hosts.fetchHosts()
   expect(hosts.connectionMessage).toBe('')
   expect(hosts.connectionStatus).toBe('')
+  hosts.selectHost('a')
   const stale = Promise.withResolvers<string>()
   vi.mocked(TestConnection).mockReturnValueOnce(stale.promise)
   const request = hosts.testConnection()
@@ -142,4 +146,81 @@ it('blocks stale targets when configuration cannot be read and recovers on reloa
   await hosts.fetchHosts()
   expect(hosts.loadFailed).toBe(false)
   expect(hosts.currentHost?.id).toBe('a')
+})
+
+const other = { ...endpoint(), id:'b', host:'second.test', isDefault:true }
+
+it('keeps the selected target when editing a different saved host', async () => {
+  setActivePinia(createPinia())
+  const hosts = useHostStore()
+  vi.mocked(GetHosts).mockResolvedValue([endpoint(), other])
+  await hosts.fetchHosts()
+  expect(hosts.currentHostId).toBe('b')
+  await hosts.updateHost(endpoint())
+  expect(UpdateHost).toHaveBeenCalled()
+  expect(hosts.currentHostId).toBe('b')
+})
+
+it('requires an explicit selection after deleting the current target, even on reload', async () => {
+  setActivePinia(createPinia())
+  const hosts = useHostStore()
+  vi.mocked(GetHosts).mockResolvedValueOnce([endpoint(), other]).mockResolvedValueOnce([endpoint()])
+  await hosts.fetchHosts()
+  await hosts.deleteHost('b')
+  expect(DeleteHost).toHaveBeenCalledWith('b')
+  expect(hosts.currentHostId).toBe('')
+  await hosts.fetchHosts()
+  expect(hosts.currentHost).toBeUndefined()
+})
+
+it.each([null, {...other, port:2200}, {...other, user:'bob'}, {...other, hostKeyFingerprint:key}])(
+  'does not silently redirect a queue after configuration reload %#', async replacement => {
+    setActivePinia(createPinia())
+    const hosts = useHostStore()
+    vi.mocked(GetHosts).mockResolvedValueOnce([endpoint(), other])
+      .mockResolvedValueOnce(replacement ? [endpoint(), replacement] : [endpoint()])
+    await hosts.fetchHosts()
+    await hosts.fetchHosts()
+    expect(hosts.currentHostId).toBe('')
+  })
+
+it('does not target a newly saved host if refreshing its details fails', async () => {
+  setActivePinia(createPinia())
+  const hosts = useHostStore()
+  vi.mocked(AddHost).mockResolvedValueOnce(other)
+  vi.mocked(GetHosts).mockRejectedValueOnce(new Error('unavailable'))
+  await hosts.addHost(endpoint())
+  expect(hosts.loadFailed).toBe(true)
+  expect(hosts.currentHostId).toBe('')
+})
+
+it('recognizes a configuration conflict without masking unrelated errors', () => {
+  const conflict = 'config.yaml changed outside CrateHop. Reload in Settings before continuing.'
+  expect(isStaleConfig(conflict)).toBe(true)
+  expect(isStaleConfig(new Error('save hosts: ' + conflict))).toBe(true)
+  expect(isStaleConfig('file not found')).toBe(false)
+})
+
+it('prevents saving placeholder settings before native values have loaded', async () => {
+  const { createSSRApp } = await import('vue')
+  const { renderToString } = await import('vue/server-renderer')
+  const { createI18n } = await import('vue-i18n')
+  const { default: SettingsDialog } = await import('@/components/SettingsDialog.vue')
+  const { default: en } = await import('@/i18n/en')
+  const app = createSSRApp(SettingsDialog, {open:true}).use(createPinia())
+    .use(createI18n({ legacy:false, locale:'en', messages:{en} }))
+  const context = {teleports:{} as Record<string,string>}
+  await renderToString(app, context)
+  expect(context.teleports.body).toMatch(/<button[^>]*class="action primary"[^>]*disabled/)
+})
+
+it('retains an explicitly edited target when the native response omits an empty key path', async () => {
+  setActivePinia(createPinia())
+  const hosts = useHostStore()
+  const edit = { ...endpoint(), host:'new.test', authMethod:'password', keyPath:'' }
+  const saved = new models.Host({ ...edit, keyPath:undefined })
+  vi.mocked(GetHosts).mockResolvedValueOnce([endpoint()]).mockResolvedValueOnce([saved])
+  await hosts.fetchHosts()
+  await hosts.updateHost(edit)
+  expect(hosts.currentHost?.host).toBe('new.test')
 })

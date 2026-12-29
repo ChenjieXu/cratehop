@@ -10,6 +10,15 @@ import {
   TestConnection,
 } from '../../wailsjs/go/main/App'
 
+export function isStaleConfig(error: unknown) {
+  return String(error).includes('config.yaml changed outside CrateHop. Reload in Settings before continuing.')
+}
+
+function sameTarget(a: models.Host, b: models.Host) {
+  return a.id === b.id && a.host === b.host && a.port === b.port && a.user === b.user &&
+    a.authMethod === b.authMethod && (a.keyPath ?? '') === (b.keyPath ?? '') && a.hostKeyFingerprint === b.hostKeyFingerprint
+}
+
 export const useHostStore = defineStore('host', () => {
   const hosts = ref<models.Host[]>([])
   const currentHostId = ref<string>('')
@@ -22,7 +31,9 @@ export const useHostStore = defineStore('host', () => {
 
   const loadFailed = ref(false)
   let reload = 0
-  async function fetchHosts() {
+  // Only use the default at startup. null means the user must choose a new target.
+  let selection: models.Host | null | undefined
+  async function fetchHosts(saved?: models.Host) {
     const request = ++reload
     try {
       const result = await GetHosts()
@@ -34,21 +45,21 @@ export const useHostStore = defineStore('host', () => {
       loadFailed.value = true
       hosts.value = []
     }
-    // A saved host can change endpoint or credentials without changing its id.
-    selectHost(currentHost.value?.id ?? hosts.value.find(h => h.isDefault)?.id ?? hosts.value[0]?.id ?? '')
+    const target = saved ?? selection
+    const next = target === undefined ? hosts.value.find(h => h.isDefault) ?? hosts.value[0]
+      : target && hosts.value.find(h => sameTarget(h, target))
+    selectHost(next?.id ?? '')
   }
 
   async function addHost(host: models.Host) {
     const created = await AddHost(host)
-    await fetchHosts()
-    selectHost(created.id)
+    await fetchHosts(created)
     return created
   }
 
   async function updateHost(host: models.Host) {
     await UpdateHost(host)
-    await fetchHosts()
-    selectHost(host.id)
+    await fetchHosts(host.id === currentHostId.value ? host : undefined)
   }
 
   async function deleteHost(id: string) {
@@ -56,7 +67,7 @@ export const useHostStore = defineStore('host', () => {
     reload++
     hosts.value = hosts.value.filter((h) => h.id !== id)
     if (currentHostId.value === id) {
-      selectHost(hosts.value[0]?.id ?? '')
+      selectHost('')
     }
   }
 
@@ -84,6 +95,7 @@ export const useHostStore = defineStore('host', () => {
   function selectHost(id: string) {
     revision++
     currentHostId.value = id
+    if (!loadFailed.value) selection = currentHost.value ?? null
     connectionMessage.value = ''
     connectionStatus.value = ''
     connectionError.value = ''

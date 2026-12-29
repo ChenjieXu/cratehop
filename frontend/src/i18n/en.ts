@@ -177,6 +177,7 @@ export default {
     desc: 'Manage queued, running, and scheduled transfer tasks',
   },
   hosts: {
+    stale: 'config.yaml changed outside CrateHop. Reload in Settings before continuing.',
     loadFailed: 'Cannot read config.yaml. Writes are paused. Fix the file and choose Reload in Settings.',
     example: 'Production',
     discard: 'Cancel preview',
