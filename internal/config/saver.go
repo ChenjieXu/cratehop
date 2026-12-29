@@ -1,6 +1,7 @@
 package config
 
 import (
+	"crypto/sha256"
 	"fmt"
 	"os"
 
@@ -44,5 +45,13 @@ func Save(cfg *Config) error {
 	if err != nil {
 		return fmt.Errorf("write config: %w", err)
 	}
-	return os.Rename(f.Name(), path)
+	if err := cfg.CheckCurrent(); err != nil {
+		return err
+	}
+	if err := os.Rename(f.Name(), path); err != nil {
+		return err
+	}
+	digest := sha256.Sum256(data)
+	cfg.revision = &digest
+	return nil
 }

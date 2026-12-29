@@ -2,11 +2,14 @@ package config
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 
 	"gopkg.in/yaml.v3"
 )
@@ -55,7 +58,9 @@ func Load() (*Config, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		if os.IsNotExist(err) {
-			return DefaultConfig(), nil
+			cfg := DefaultConfig()
+			cfg.revision = new([sha256.Size]byte)
+			return cfg, nil
 		}
 		return nil, fmt.Errorf("read config file: %w", err)
 	}
@@ -71,5 +76,41 @@ func Load() (*Config, error) {
 	if err := decoder.Decode(new(yaml.Node)); err != io.EOF {
 		return nil, fmt.Errorf("config.yaml must contain a single YAML document")
 	}
+	// The keyring and desktop selection both use the host ID. Generating
+	// a replacement here would silently detach existing credentials.
+	ids := make(map[string]int, len(cfg.Hosts))
+	for i, h := range cfg.Hosts {
+		if strings.TrimSpace(h.ID) == "" {
+			return nil, fmt.Errorf("config.yaml: empty host ID at entry %d", i+1)
+		}
+		if previous, ok := ids[h.ID]; ok {
+			return nil, fmt.Errorf("config.yaml: duplicate host ID at entries %d and %d", previous, i+1)
+		}
+		ids[h.ID] = i + 1
+	}
+	digest := sha256.Sum256(data)
+	cfg.revision = &digest
 	return cfg, nil
+}
+
+var errConfigChanged = errors.New("config.yaml changed outside CrateHop. Reload in Settings before continuing.")
+
+// CheckCurrent detects external edits, creation and deletion. It does
+// not lock other processes out of the file or the system keyring.
+func (cfg *Config) CheckCurrent() error {
+	if cfg.revision == nil {
+		return nil
+	}
+	path, err := getConfigPath()
+	if err != nil {
+		return errConfigChanged
+	}
+	data, err := os.ReadFile(path)
+	if os.IsNotExist(err) && *cfg.revision == ([sha256.Size]byte{}) {
+		return nil
+	}
+	if err != nil || sha256.Sum256(data) != *cfg.revision {
+		return errConfigChanged
+	}
+	return nil
 }

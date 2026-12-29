@@ -48,7 +48,7 @@ func TestReloadSharedConfig(t *testing.T) {
 	cfg := config.DefaultConfig()
 	svc := NewHostService(cfg, logger.NewLogger(logger.INFO))
 	fresh := config.DefaultConfig()
-	fresh.Hosts = []models.Host{{Name: "fresh"}}
+	fresh.Hosts = []models.Host{{ID: "fresh", Name: "fresh"}}
 	fresh.Transfer.RemoteDockerPath = "/custom/docker"
 	if err := config.Save(fresh); err != nil {
 		t.Fatal(err)

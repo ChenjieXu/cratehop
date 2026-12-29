@@ -1,6 +1,8 @@
 package config
 
 import (
+	"crypto/sha256"
+
 	"github.com/chenjiexu/cratehop/internal/models"
 )
 
@@ -11,6 +13,9 @@ type Config struct {
 	Logging  LoggingConfig  `yaml:"logging"`
 	SSH      SSHConfig      `yaml:"ssh"`
 	Window   WindowConfig   `yaml:"window"`
+
+	// Nil for in-memory defaults, all zeros for a missing configuration file.
+	revision *[sha256.Size]byte
 }
 
 // TransferConfig holds settings for image transfer operations.

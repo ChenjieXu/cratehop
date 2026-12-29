@@ -45,6 +45,14 @@ func (s *HostService) HostSnapshot() ([]models.Host, error) {
 	return append([]models.Host{}, s.cfg.Hosts...), nil
 }
 
+// Called with mu held before using credentials or changing saved state.
+func (s *HostService) checkCurrent() error {
+	if s.loadErr != nil {
+		return s.loadErr
+	}
+	return s.cfg.CheckCurrent()
+}
+
 // Publish a new host list only after the replacement config is durable.
 func (s *HostService) persist(hosts []models.Host) error {
 	next := *s.cfg
@@ -52,7 +60,7 @@ func (s *HostService) persist(hosts []models.Host) error {
 	if err := config.Save(&next); err != nil {
 		return fmt.Errorf("save hosts: %w", err)
 	}
-	s.cfg.Hosts = hosts
+	*s.cfg = next
 	return nil
 }
 
@@ -68,8 +76,8 @@ func (s *HostService) UpdateHost(host models.Host) error { return s.put(host, fa
 func (s *HostService) put(host models.Host, add bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.loadErr != nil {
-		return s.loadErr
+	if err := s.checkCurrent(); err != nil {
+		return err
 	}
 	hosts := slices.Clone(s.cfg.Hosts)
 	idx := slices.IndexFunc(hosts, func(h models.Host) bool { return h.ID == host.ID })
@@ -100,6 +108,10 @@ func (s *HostService) put(host models.Host, add bool) error {
 			var err error
 			previous, err = config.GetPassword(host.ID)
 			if err != nil {
+				return err
+			}
+			// The user may have had to unlock the keyring.
+			if err := s.checkCurrent(); err != nil {
 				return err
 			}
 		}
@@ -136,8 +148,8 @@ func (s *HostService) removeSecret(id string) {
 func (s *HostService) DeleteHost(id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.loadErr != nil {
-		return s.loadErr
+	if err := s.checkCurrent(); err != nil {
+		return err
 	}
 	hosts := slices.Clone(s.cfg.Hosts)
 	for i, h := range hosts {
@@ -192,8 +204,8 @@ func (s *HostService) UpdateSettings(timeout int, level string) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.loadErr != nil {
-		return s.loadErr
+	if err := s.checkCurrent(); err != nil {
+		return err
 	}
 	next := *s.cfg
 	next.SSH.TimeoutSeconds = timeout

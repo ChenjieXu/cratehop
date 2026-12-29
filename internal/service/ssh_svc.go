@@ -40,8 +40,8 @@ func (s *SSHService) SSHTimeout() time.Duration {
 func (s *SSHService) resolveHost(hostID string) (*models.Host, error) {
 	s.hosts.mu.RLock()
 	defer s.hosts.mu.RUnlock()
-	if s.hosts.loadErr != nil {
-		return nil, s.hosts.loadErr
+	if err := s.hosts.checkCurrent(); err != nil {
+		return nil, err
 	}
 	for _, host := range s.hosts.cfg.Hosts {
 		if host.ID != hostID {
@@ -51,6 +51,10 @@ func (s *SSHService) resolveHost(hostID string) (*models.Host, error) {
 		if host.AuthMethod == "password" {
 			password, err := config.GetPassword(host.ID)
 			if err != nil {
+				return nil, err
+			}
+			// An unlock prompt can outlive a concurrent host edit.
+			if err := s.hosts.checkCurrent(); err != nil {
 				return nil, err
 			}
 			host.Password = password
