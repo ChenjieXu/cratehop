@@ -1,6 +1,8 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
-import { parseImageName } from '../utils/format'
+import type { models } from '../../wailsjs/go/models'
+import { maxManifestBytes } from '../utils/manifest'
+import { ClipboardSetText } from '../../wailsjs/runtime/runtime'
 import { ListRemoteTags } from '../../wailsjs/go/main/App'
 
 export interface ImageItem {
@@ -87,16 +89,37 @@ export const useImageStore = defineStore('image', () => {
     images.value.forEach((img) => (img.selected = false))
   }
 
-  function batchImport(text: string) {
+  function manifestSummary(manifest: models.Manifest) {
     const seen = new Set(images.value.map(img => img.fullName))
-    for (const line of text.split('\n')) {
-      if (!line.trim()) continue
-      const { name, tag } = parseImageName(line.trim())
+    const additions = (manifest.images ?? []).filter(({ name, tag }) => {
       const fullName = `${name}:${tag}`
-      if (seen.has(fullName)) continue
+      if (seen.has(fullName)) return false
       seen.add(fullName)
-      images.value.push({ name, tag, fullName, localExists: false, selected: true, remoteExists:remoteTags?.has(fullName) })
+      return true
+    })
+    return { additions, existing: (manifest.images?.length ?? 0) - additions.length }
+  }
+
+  function batchImport(manifest: models.Manifest) {
+    if (manifest.issues?.length) return 0
+    // Local discovery can finish between preview and confirmation.
+    const { additions } = manifestSummary(manifest)
+    for (const { name, tag } of additions) {
+      const fullName = `${name}:${tag}`
+      images.value.push({ name, tag, fullName, localExists:false, selected:true, remoteExists:remoteTags?.has(fullName) })
     }
+    if (additions.length) resetFilter()
+    return additions.length
+  }
+
+  async function copySelected() {
+    const names = selectedImages.value.map(image => image.fullName)
+    if (!names.length) return { count:0, needsSplit:false }
+    const text = names.join('\n') + '\n'
+    if (!await ClipboardSetText(text)) throw new Error('Clipboard unavailable')
+    // Adding default tags may push even one valid input beyond the CLI byte limit.
+    const needsSplit = names.length > 10_000 || new TextEncoder().encode(text).length > maxManifestBytes
+    return { count:names.length, needsSplit }
   }
 
   function setRemoteExists(fullName: string, exists: boolean) {
@@ -192,6 +215,8 @@ export const useImageStore = defineStore('image', () => {
     replaceWithLocal,
     mergeLocal,
     batchImport,
+    manifestSummary,
+    copySelected,
     setRemoteExists,
     selectUnfinished,
     checkRemoteStatus,

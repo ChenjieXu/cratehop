@@ -1,11 +1,13 @@
 <script setup lang="ts">
-import { ref, watch, nextTick } from 'vue'
+import { ref, watch, nextTick, onBeforeUnmount } from 'vue'
 import { X } from 'lucide-vue-next'
 import { cn } from '@/lib/utils'
 
 const props = defineProps<{ open?:boolean, title?:string, class?:string }>()
 const emit = defineEmits<{ 'update:open':[value:boolean] }>()
 const dialog = ref<HTMLDialogElement>()
+// Conditional dialogs must close before removal for native focus restoration.
+onBeforeUnmount(() => dialog.value?.close())
 watch(() => props.open, async open => {
   await nextTick()
   if (open) dialog.value?.showModal()

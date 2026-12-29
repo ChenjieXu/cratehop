@@ -217,8 +217,6 @@ h1 small {background:color-mix(in srgb,var(--color-primary) 9%,transparent);colo
 .state {gap:5px}
 .yes {color:var(--color-success)}
 .empty {margin:auto;text-align:center;padding:20px}
-.empty img {width:clamp(185px,34vh,282px);margin:0 auto 20px}
-.empty h2 {font-size:17px;font-weight:620}
 .empty p {margin:7px 0 15px;color:var(--color-muted-foreground)}
 .runbar {padding:0 var(--gap);gap:14px;border-top:1px solid var(--color-border);background:var(--color-background)}
 .selection,.runstate {margin-right:auto;color:var(--color-muted-foreground)}

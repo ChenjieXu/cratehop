@@ -1,16 +1,23 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { ref, shallowRef } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { HardDrive, FileUp, Plus, Box, LoaderCircle } from 'lucide-vue-next'
+import { HardDrive, FileUp, Plus, Box, LoaderCircle, Copy } from 'lucide-vue-next'
 import { GetLocalImages } from '../../wailsjs/go/main/App'
+import type { models } from '../../wailsjs/go/models'
 import { useImageStore } from '@/stores/image'
 import { useToast } from './ui/toast'
+import { readManifest } from '@/utils/manifest'
+import ManifestPreview from './ManifestPreview.vue'
+
 const images = useImageStore()
 const { t } = useI18n()
 const { toast } = useToast()
 const input = ref('')
 const loading = ref(false)
+const reading = ref(false)
 const file = ref<HTMLInputElement>()
+const preview = shallowRef<{name:string, manifest:models.Manifest}>()
+
 async function local() {
   loading.value = true
   try {
@@ -21,19 +28,66 @@ async function local() {
     toast({title:t('work.dockerError'), description:String(e), variant:'destructive'})
   } finally { loading.value = false }
 }
-function add(text:string) {
-  if (!text.trim()) return
-  const before = images.images.length
-  images.batchImport(text)
-  if (before===images.images.length) toast({ title:t('work.duplicate') })
-  input.value = ''
+
+async function read(source: string | File, name?: string) {
+  if (reading.value || preview.value) return
+  reading.value = true
+  try {
+    const manifest = await readManifest(source)
+    if (name) {
+      preview.value = {name, manifest}
+      return
+    }
+    const issue = manifest.issues?.[0]
+    if (issue || !manifest.images?.length) {
+      toast({title:t('manifest.' + (issue?.code || 'empty')), variant:'destructive'})
+      return
+    }
+    if (!images.batchImport(manifest)) toast({title:t('work.duplicate')})
+    input.value = ''
+  } catch (e) {
+    const code = e instanceof Error ? e.message : String(e)
+    const reason = code === 'image list exceeds 10000 entries' ? 'tooMany'
+      : code === 'image list exceeds 1 MiB' ? 'tooLarge'
+      : ['tooLarge','encoding','extension'].includes(code) ? code : 'readError'
+    toast({title:t('manifest.' + reason), variant:'destructive'})
+  } finally {
+    reading.value = false
+  }
 }
-async function importText() {
+
+function importFile() {
   const item = file.value?.files?.[0]
   if (!item || !file.value) return
   file.value.value = ''
-  try { add(await item.text()) } catch (e) { toast({ title:String(e), variant:'destructive' }) }
+  return read(item, item.name)
 }
+
+function confirm() {
+  if (!preview.value) return
+  const n = images.batchImport(preview.value.manifest)
+  preview.value = undefined
+  if (n) toast({title:t('manifest.imported', {n}), variant:'success'})
+}
+
+async function copy() {
+  try {
+    const { count, needsSplit } = await images.copySelected()
+    if (count) toast({
+      title:t('manifest.copied', {n:count}),
+      description:needsSplit ? t('manifest.split') : undefined,
+      variant:needsSplit ? 'warning' : 'success',
+    })
+  } catch {
+    toast({title:t('manifest.copyError'), variant:'destructive'})
+  }
+}
+
+function previewExample(text:string) {
+  return read(text, 'examples/images.txt')
+}
+
+defineExpose({previewExample})
 </script>
 
 <template>
@@ -42,11 +96,25 @@ async function importText() {
     <button class="action" :disabled="loading" @click="local">
       <LoaderCircle v-if="loading" class="animate-spin" /><HardDrive v-else />{{ t('work.local') }}
     </button>
-    <button class="action" @click="file?.click()"><FileUp />{{ t('work.import') }}</button>
-    <input ref="file" type="file" hidden accept=".txt,.list,text/plain" @change="importText" />
+    <button class="action" :disabled="reading" :title="t('manifest.format')" @click="file?.click()">
+      <FileUp />{{ t('work.import') }}
+    </button>
+    <button class="action" :disabled="!images.selectedImages.length" :title="t('manifest.copyHint')" @click="copy">
+      <Copy />{{ t('manifest.copy') }}
+    </button>
+    <input ref="file" type="file" hidden accept=".txt,.list" @change="importFile" />
   </div>
-  <form class="reference" @submit.prevent="add(input)">
-    <Box /><input v-model="input" :placeholder="t('work.reference')" :aria-label="t('images.image')" spellcheck="false" />
-    <button type="submit" :disabled="!input.trim()"><Plus />{{ t('images.add') }}</button>
+  <form class="reference" @submit.prevent="input.trim() && read(input)">
+    <Box /><input v-model="input" :readonly="reading" :placeholder="t('work.reference')" :aria-label="t('images.image')" spellcheck="false" />
+    <button type="submit" :disabled="reading || !input.trim()"><Plus />{{ t('images.add') }}</button>
   </form>
+  <ManifestPreview v-if="preview" v-bind="preview" @cancel="preview=undefined" @confirm="confirm" />
 </template>
+
+<style scoped>
+@media (max-width:1050px) {
+  .queue-head {gap:6px}
+  .queue-head .action {padding:0 9px;gap:5px;font-size:12px}
+  .queue-head h1 {white-space:nowrap;font-size:21px;gap:6px}
+}
+</style>

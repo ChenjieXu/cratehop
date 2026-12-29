@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Box, X, CircleCheck, CircleDashed, CircleMinus, RefreshCw } from 'lucide-vue-next'
+import { Box, X, CircleCheck, CircleDashed, CircleMinus, RefreshCw, FileSearch, ArrowRight } from 'lucide-vue-next'
 import { useImageStore } from '@/stores/image'
 import { formatBytes } from '@/utils/format'
 import ListToolbar from './ListToolbar.vue'
 import Checkbox from './ui/Checkbox.vue'
 defineProps<{canRefresh?:boolean}>()
-defineEmits<{refresh:[]}>()
+defineEmits<{refresh:[],sample:[]}>()
 const images = useImageStore()
 const { t } = useI18n()
 const pageSize = 50
@@ -33,7 +33,7 @@ watch(() => images.images.length, n => {
     <details v-if="images.remoteError" class="warning-msg">
       <summary>{{ t('work.previewError') }}</summary>{{ images.remoteError }}
     </details>
-    <table>
+    <table v-if="images.images.length">
       <thead><tr>
         <th><Checkbox :checked="all" :mixed="!all && selected>0" :aria-label="t(all ? 'filters.deselect' : 'filters.select')" :title="t(all ? 'filters.deselect' : 'filters.select')" :disabled="!rows.length" @update:checked="images.setFilteredSelection" /></th>
         <th>{{ t('images.image') }}</th><th>{{ t('images.size') }}</th>
@@ -57,10 +57,13 @@ watch(() => images.images.length, n => {
         </tr>
       </tbody>
     </table>
-    <div v-if="!images.images.length" class="empty">
+    <div v-if="!images.images.length" class="welcome">
       <img src="../assets/route.svg" alt="" />
-      <h2>{{ t('images.noImages') }}</h2>
-      <p>{{ t('work.empty') }}</p>
+      <h2>{{ t('welcome.title') }}</h2>
+      <p>{{ t('welcome.hint') }}</p>
+      <button class="action" @click="$emit('sample')">
+        <FileSearch />{{ t('welcome.preview') }}<ArrowRight />
+      </button>
     </div>
     <div v-else-if="!images.filteredImages.length" class="empty">
       <p>{{ t('filters.none') }}</p>
@@ -68,3 +71,13 @@ watch(() => images.images.length, n => {
     </div>
   </div>
 </template>
+
+<style scoped>
+.welcome {display:flex;flex-direction:column;align-items:center;margin:auto;padding:22px;text-align:center}
+.welcome img {width:clamp(200px,35vh,310px);margin-bottom:22px}
+.welcome h2 {font-size:21px;font-weight:650;letter-spacing:-.45px}
+.welcome p {font-size:13px;color:var(--color-muted-foreground);max-width:420px;margin:9px auto 20px}
+.welcome .action {height:39px;background:var(--tint);border-color:transparent;color:var(--color-primary);font-weight:600}
+.welcome .action:hover {border-color:var(--focus)}
+@media(max-height:680px){.welcome img{width:184px;margin-bottom:10px}.welcome h2{font-size:18px}}
+</style>

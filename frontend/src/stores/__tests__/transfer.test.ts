@@ -24,7 +24,8 @@ beforeEach(() => {
 
 it('checks all imported tags in one request and keeps automatic discovery unselected', async () => {
   const store = useImageStore()
-  store.batchImport('localhost:5000/foo:one\nlocalhost:5000/foo:two')
+  store.addImage('localhost:5000/foo','one')
+  store.addImage('localhost:5000/foo','two')
   const remote = [new models.ImageInfo({ name: 'localhost:5000/foo', tag: 'two' })]
   vi.mocked(ListRemoteTags).mockResolvedValue(['localhost:5000/foo:two'])
   await store.checkRemoteStatus('A')
@@ -110,12 +111,6 @@ it('reflects failures and skipped images without waiting for a full status refre
   }
 })
 
-it('defaults a registry reference with a port but no tag to latest', () => {
-  const store = useImageStore()
-  store.batchImport('registry.example.org:5000/team/tool')
-  expect(store.images[0].fullName).toBe('registry.example.org:5000/team/tool:latest')
-})
-
 it('passes the current sudo choice to the batch preview', async () => {
   const store = useImageStore()
   store.addImage('foo', 'one')
@@ -138,7 +133,8 @@ it('prepares only failed or cancelled items for a deliberate retry', () => {
 
 it('selects all matches across pages and leaves hidden results untouched', () => {
   const store = useImageStore()
-  store.batchImport(Array.from({length: 250}, (_, n) => 'team/app:' + n).join('\n') + '\nother:1')
+  store.batchImport(new models.Manifest({images:Array.from({length:250}, (_,n) => ({name:'team/app',tag:String(n)}))}))
+  store.addImage('other','1')
   store.query = ' TEAM/APP: '
   store.setFilteredSelection(false)
   expect(store.selectedImages.map(i => i.name)).toEqual(['other'])
@@ -216,7 +212,9 @@ it('applies a final snapshot even if a late progress event arrived during the re
 
 it('can narrow an existing selection to the filter without clearing matching items', () => {
   const store = useImageStore()
-  store.batchImport('app:1\napp:2\nagent:dev')
+  store.addImage('app','1')
+  store.addImage('app','2')
+  store.addImage('agent','dev')
   store.query='app:'
   expect(store.hiddenSelected).toBe(1)
   store.clearHiddenSelection()
@@ -242,10 +240,10 @@ it('retains native progress events dispatched before start returns', async () =>
 
 it('reuses the displayed inventory across queue edits until an explicit refresh', async () => {
   const store = useImageStore()
-  store.batchImport('one:1')
+  store.addImage('one','1')
   vi.mocked(ListRemoteTags).mockResolvedValueOnce(['two:2']).mockResolvedValueOnce([])
   await store.checkRemoteStatus('a')
-  store.batchImport('two:2')
+  store.batchImport(new models.Manifest({images:[{name:'two',tag:'2'}]}))
   expect(store.images.map(i => i.remoteExists)).toEqual([false, true])
   store.mergeLocal([{ name:'three', tag:'3', size:1024 }])
   expect(store.images.at(-1)?.remoteExists).toBe(false)
@@ -253,13 +251,13 @@ it('reuses the displayed inventory across queue edits until an explicit refresh'
   await store.checkRemoteStatus('a')
   expect(store.images[1].remoteExists).toBe(false)
   await store.checkRemoteStatus('')
-  store.batchImport('four')
+  store.addImage('four','latest')
   expect(store.images.every(i => i.remoteExists === undefined)).toBe(true)
 })
 
 it('clears a pending preview on disconnect and ignores its response', async () => {
   const store = useImageStore()
-  store.batchImport('one:1')
+  store.addImage('one','1')
   const pending = Promise.withResolvers<string[]>()
   vi.mocked(ListRemoteTags).mockReturnValueOnce(pending.promise)
   const job = store.checkRemoteStatus('a')

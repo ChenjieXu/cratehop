@@ -27,19 +27,3 @@ export function formatSpeed(bytesPerSecond: number): string {
   const value = bytesPerSecond / Math.pow(k, i)
   return `${value.toFixed(2)} ${units[i]}`
 }
-
-export function parseImageName(input: string): { name: string; tag: string } {
-  const lastColon = input.lastIndexOf(':')
-  if (lastColon === -1 || lastColon === 0) {
-    return { name: input, tag: 'latest' }
-  }
-  // If the part after colon contains '/', it's part of the registry/name, not a tag
-  const afterColon = input.substring(lastColon + 1)
-  if (afterColon.includes('/')) {
-    return { name: input, tag: 'latest' }
-  }
-  return {
-    name: input.substring(0, lastColon),
-    tag: afterColon || 'latest',
-  }
-}

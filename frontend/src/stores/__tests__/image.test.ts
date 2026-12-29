@@ -1,3 +1,4 @@
+import { models } from '../../../wailsjs/go/models'
 import { describe, it, expect, beforeEach } from 'vitest'
 import { setActivePinia, createPinia } from 'pinia'
 import { useImageStore } from '../image'
@@ -35,65 +36,30 @@ describe('useImageStore', () => {
   })
 
   // ---------------------------------------------------------------------------
-  // batchImport
-  // ---------------------------------------------------------------------------
+  // Parser semantics are tested by Go. The store consumes its canonical output.
   describe('batchImport', () => {
-    it('imports multiple images from multi-line text', () => {
+    it('preserves order, canonical tags and registry ports', () => {
       const store = useImageStore()
-      store.batchImport('nginx:latest\nredis:7.2\npostgres:16')
-      expect(store.images).toHaveLength(3)
-      expect(store.images[0].fullName).toBe('nginx:latest')
-      expect(store.images[1].fullName).toBe('redis:7.2')
-      expect(store.images[2].fullName).toBe('postgres:16')
+      store.batchImport(new models.Manifest({
+        images:[{name:'nginx',tag:'latest'}, {name:'redis',tag:'7.2'}, {name:'localhost:5000/db',tag:'16'}],
+      }))
+      expect(store.selectedImages.map(i => i.fullName)).toEqual(['nginx:latest','redis:7.2','localhost:5000/db:16'])
     })
 
-    it('handles blank lines and trims whitespace', () => {
+    it('deduplicates within the batch and against existing images', () => {
       const store = useImageStore()
-      store.batchImport('  nginx:latest  \n\n  redis:7.2  \n')
+      store.addImage('nginx','latest')
+      const row = {name:'redis',tag:'7.2'}
+      expect(store.batchImport(new models.Manifest({
+        images:[{name:'nginx',tag:'latest'}, row, row],
+      }))).toBe(1)
       expect(store.images).toHaveLength(2)
     })
 
-    it('deduplicates within batch input', () => {
+    it('leaves the queue unchanged for blank or comment-only input', () => {
       const store = useImageStore()
-      store.batchImport('nginx:latest\nnginx:latest\nredis:7.2')
-      expect(store.images).toHaveLength(2)
-    })
-
-    it('deduplicates against existing images', () => {
-      const store = useImageStore()
-      store.addImage('nginx', 'latest')
-      store.batchImport('nginx:latest\nredis:7.2')
-      expect(store.images).toHaveLength(2)
-    })
-
-    it('defaults to latest tag when no tag specified', () => {
-      const store = useImageStore()
-      store.batchImport('nginx')
-      expect(store.images).toHaveLength(1)
-      expect(store.images[0].name).toBe('nginx')
-      expect(store.images[0].tag).toBe('latest')
-      expect(store.images[0].fullName).toBe('nginx:latest')
-    })
-
-    it('handles registry with port in image name', () => {
-      const store = useImageStore()
-      store.batchImport('localhost:5000/myimage:v1')
-      expect(store.images).toHaveLength(1)
-      expect(store.images[0].name).toBe('localhost:5000/myimage')
-      expect(store.images[0].tag).toBe('v1')
-    })
-
-    it('handles empty string', () => {
-      const store = useImageStore()
-      store.batchImport('')
+      expect(store.batchImport(new models.Manifest({images:[]}))).toBe(0)
       expect(store.images).toHaveLength(0)
-    })
-
-    it('parses image name with trailing colon but no tag', () => {
-      const store = useImageStore()
-      store.batchImport('nginx:')
-      // parseImageName returns tag after colon, which is empty string -> 'latest'
-      expect(store.images[0].tag).toBe('latest')
     })
   })
 
@@ -180,7 +146,8 @@ describe('useImageStore', () => {
 it('merges Docker results without discarding manual selections or tags', () => {
   setActivePinia(createPinia())
   const store = useImageStore()
-  store.batchImport('app:1\napp:2')
+  store.addImage('app','1')
+  store.addImage('app','2')
   store.mergeLocal([{name:'app',tag:'2',size:123},{name:'other',tag:'3',size:42}])
   expect(store.selectedImages.map(i=>i.fullName)).toEqual(['app:1','app:2'])
   expect(store.images.map(i=>i.localExists)).toEqual([false,true,true])

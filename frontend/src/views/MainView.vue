@@ -6,6 +6,7 @@ import { Boxes, Activity, History, Moon, Sun, Languages, Terminal, Settings2, Ar
 import HostConfig from '@/components/HostConfig.vue'
 import SidebarOptions from '@/components/SidebarOptions.vue'
 import ImageInput from '@/components/ImageInput.vue'
+import sampleList from '../../../examples/images.txt?raw'
 import ImageTable from '@/components/ImageTable.vue'
 import ProgressPanel from '@/components/ProgressPanel.vue'
 import HistoryView from './HistoryView.vue'
@@ -26,6 +27,7 @@ const { toast } = useToast()
 const hosts = useHostStore()
 const images = useImageStore()
 const tasks = useTaskStore()
+const imageInput = ref<InstanceType<typeof ImageInput>>()
 const tab = ref('images')
 const tabs = [{ id:'images', icon:Boxes }, { id:'tasks', icon:Activity }, { id:'history', icon:History }]
 const logs = ref(false)
@@ -114,8 +116,8 @@ function language() {
     </aside>
     <main>
       <section v-show="tab==='images'" class="queue">
-        <ImageInput />
-        <ImageTable :can-refresh="!!hosts.currentHost && !locked" @refresh="refreshRemote" />
+        <ImageInput ref="imageInput" />
+        <ImageTable :can-refresh="!!hosts.currentHost && !locked" @refresh="refreshRemote" @sample="imageInput?.previewExample(sampleList)" />
       </section>
       <section v-if="tab==='tasks'" class="scrollview">
         <div class="queue-head">
