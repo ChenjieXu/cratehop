@@ -952,3 +952,39 @@ func BenchmarkBatchProgress(b *testing.B) {
 		})
 	}
 }
+
+func TestControlLogCanReadStatus(t *testing.T) {
+	m := newTestManager(&mockDockerManager{})
+	c := &stalledUpload{started: make(chan struct{}), closed: make(chan struct{})}
+	m.sshFactory = func(context.Context, sshclient.Config, *logger.Logger) (SSHClient, error) { return c, nil }
+	if _, err := m.StartTransfer(singleImage("a", "1"), defaultSSHConfig(), defaultOptions()); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-c.started:
+	case <-time.After(time.Second):
+		t.Fatal("no upload")
+	}
+	m.logger.SetLogCallback(func(_, _, _ string) { m.GetTaskStatus() })
+	done := make(chan error, 1)
+	go func() {
+		for _, control := range []func() error{m.PauseTransfer, m.ResumeTransfer, m.StopTransfer} {
+			if err := control(); err != nil {
+				done <- err
+				return
+			}
+		}
+		done <- nil
+	}()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("status lookup in log callback blocked transfer controls")
+	}
+	if !waitUntilDone(m, time.Second) || m.GetTaskStatus().CancelledImages != 1 {
+		t.Fatal("cancel failed")
+	}
+}

@@ -114,15 +114,18 @@ func (m *Manager) StartTransfer(images []models.ImageInfo, sshConfig sshclient.C
 // StopTransfer cancels the current transfer operation.
 func (m *Manager) StopTransfer() error {
 	m.mu.Lock()
-	defer m.mu.Unlock()
-
 	if !m.isRunning {
+		m.mu.Unlock()
 		return fmt.Errorf("no transfer is running")
 	}
 
-	m.logger.Info("Stopping transfer %s", m.taskStatus.ID)
+	id := m.taskStatus.ID
 	m.cancel()
 	m.pauseCond.Broadcast()
+	m.mu.Unlock()
+	// Log callbacks may query status or block on the UI. Never hold m.mu
+	// across them or wait for them before signalling cancellation.
+	m.logger.Info("Stopping transfer %s", id)
 	return nil
 }
 
@@ -130,13 +133,13 @@ func (m *Manager) StopTransfer() error {
 // In-flight steps finish their current work; new steps block until resumed.
 func (m *Manager) PauseTransfer() error {
 	m.mu.Lock()
-	defer m.mu.Unlock()
-
 	if !m.isRunning {
+		m.mu.Unlock()
 		return fmt.Errorf("no transfer is running")
 	}
 
 	m.isPaused = true
+	m.mu.Unlock()
 	m.logger.Info("Transfer paused")
 	return nil
 }
@@ -144,14 +147,14 @@ func (m *Manager) PauseTransfer() error {
 // ResumeTransfer resumes a paused transfer operation.
 func (m *Manager) ResumeTransfer() error {
 	m.mu.Lock()
-	defer m.mu.Unlock()
-
 	if !m.isRunning {
+		m.mu.Unlock()
 		return fmt.Errorf("no transfer is running")
 	}
 
 	m.isPaused = false
 	m.pauseCond.Broadcast()
+	m.mu.Unlock()
 	m.logger.Info("Transfer resumed")
 	return nil
 }
