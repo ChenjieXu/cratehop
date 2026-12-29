@@ -1,0 +1,7 @@
+# CrateHop / examples/images.txt
+nginx:1.27-alpine
+redis:7.4
+alpine
+
+# Same image as line 2
+docker.io/library/nginx:1.27-alpine

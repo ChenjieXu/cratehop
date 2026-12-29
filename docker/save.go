@@ -9,6 +9,8 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+
+	"github.com/chenjiexu/cratehop/internal/parser"
 )
 
 // SaveImage exports a Docker image to a file. If compress is true, the output is gzip-compressed.
@@ -52,7 +54,7 @@ func (m *Manager) WriteImageContext(ctx context.Context, imageName string, dst i
 }
 
 func (m *Manager) writeImage(ctx context.Context, imageName string, writer io.Writer, compress bool, onProgress func(int64)) error {
-	reader, err := m.client.ImageSave(ctx, []string{defaultEmptyTag(imageName)})
+	reader, err := m.client.ImageSave(ctx, []string{parser.DefaultEmptyTag(imageName)})
 	if err != nil {
 		return fmt.Errorf("failed to save image %s: %w", imageName, err)
 	}

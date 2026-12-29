@@ -3,24 +3,23 @@ package main
 import (
 	"context"
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/chenjiexu/cratehop/config"
 	"github.com/chenjiexu/cratehop/docker"
 	"github.com/chenjiexu/cratehop/events"
+	"github.com/chenjiexu/cratehop/internal/parser"
 	"github.com/chenjiexu/cratehop/logger"
 	"github.com/chenjiexu/cratehop/models"
 	"github.com/chenjiexu/cratehop/service"
 	"github.com/chenjiexu/cratehop/transfer"
+	"github.com/wailsapp/wails/v2/pkg/runtime"
 )
 
 // App is the main application struct exposed to the frontend via Wails bindings.
 type App struct {
-	ctx         context.Context
 	cfg         *config.Config
 	log         *logger.Logger
-	emitter     *events.Emitter
 	dockerMgr   *docker.Manager
 	transferMgr *transfer.Manager
 
@@ -45,8 +44,6 @@ func NewApp() *App {
 
 // startup is called when the Wails app starts.
 func (a *App) startup(ctx context.Context) {
-	a.ctx = ctx
-
 	if a.cfg.Logging.FilePath != "" {
 		if err := a.log.SetOutput(a.cfg.Logging.FilePath); err != nil {
 			fmt.Printf("Failed to set log file: %v\n", err)
@@ -54,11 +51,13 @@ func (a *App) startup(ctx context.Context) {
 	}
 
 	// Initialize event emitter
-	a.emitter = events.NewEmitter(ctx)
+	emit := events.Emitter(func(name string, data any) {
+		runtime.EventsEmit(ctx, name, data)
+	})
 
 	// Wire logger to emit log events to frontend
 	a.log.SetLogCallback(func(level, message, timestamp string) {
-		a.emitter.EmitLogMessage(events.LogMessageData{
+		emit(events.EventLogMessage, events.LogMessageData{
 			Level:     level,
 			Message:   message,
 			Timestamp: timestamp,
@@ -74,7 +73,7 @@ func (a *App) startup(ctx context.Context) {
 
 	// Initialize transfer manager
 	if a.dockerMgr != nil {
-		a.transferMgr = transfer.NewManager(a.dockerMgr, a.emitter, a.log)
+		a.transferMgr = transfer.NewManager(a.dockerMgr, emit, a.log)
 	}
 
 	// Wire services
@@ -120,17 +119,14 @@ func (a *App) ListRemoteTags(hostID string, allowSudo bool) ([]string, error) {
 	return a.sshSvc.ListRemoteTags(hostID, allowSudo)
 }
 
+// ParseManifest validates an image list locally, without looking up a host.
+func (a *App) ParseManifest(text string) (models.Manifest, error) { return parser.ParseManifest(text) }
+
 // --- Transfer operations (delegated to TransferService) ---
 
 func (a *App) StartTransfer(hostID string, images []models.ImageInfo, options models.TransferOptions) (*models.TaskStatus, error) {
 	// Executable paths are local configuration, never supplied by the webview.
 	options.RemoteDockerPath = ""
-	if options.Concurrency < 1 || options.Concurrency > 10 {
-		return nil, fmt.Errorf("concurrency must be 1–10")
-	}
-	if !options.Stream && options.RemotePath != "" && (!strings.HasPrefix(options.RemotePath, "/") || strings.ContainsAny(options.RemotePath, "\x00\r\n")) {
-		return nil, fmt.Errorf("remote directory must be an absolute path")
-	}
 	return a.transferSvc.StartTransfer(hostID, images, options)
 }
 func (a *App) PauseTransfer() error              { return a.transferSvc.PauseTransfer() }

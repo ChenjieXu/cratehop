@@ -2,7 +2,9 @@ package service
 
 import (
 	"fmt"
+	"strings"
 
+	"github.com/chenjiexu/cratehop/internal/parser"
 	"github.com/chenjiexu/cratehop/models"
 	sshclient "github.com/chenjiexu/cratehop/ssh"
 	"github.com/chenjiexu/cratehop/transfer"
@@ -28,6 +30,10 @@ func (s *TransferService) StartTransfer(hostID string, images []models.ImageInfo
 		return nil, fmt.Errorf("transfer manager not available (Docker may not be running)")
 	}
 
+	images, err := validateRequest(images, options)
+	if err != nil {
+		return nil, err
+	}
 	host, err := s.sshSvc.resolveHost(hostID)
 	if err != nil {
 		return nil, err
@@ -73,4 +79,40 @@ func (s *TransferService) GetTaskStatus() *models.TaskStatus {
 		return nil
 	}
 	return s.transferMgr.GetTaskStatus()
+}
+
+// Reject the complete request before resolving credentials or starting workers.
+// UI clients may supply individual fields without using the text importer.
+func validateRequest(images []models.ImageInfo, opts models.TransferOptions) ([]models.ImageInfo, error) {
+	if len(images) == 0 {
+		return nil, fmt.Errorf("no images selected")
+	}
+	if len(images) > parser.MaxEntries {
+		return nil, fmt.Errorf("select at most %d images", parser.MaxEntries)
+	}
+	if opts.Concurrency < 1 || opts.Concurrency > 10 {
+		return nil, fmt.Errorf("concurrency must be 1–10")
+	}
+	if opts.Stream && (opts.Resume || opts.UseSudo) {
+		return nil, fmt.Errorf("resume and sudo require archive mode")
+	}
+	if !opts.Stream && opts.RemotePath != "" && (!strings.HasPrefix(opts.RemotePath, "/") || strings.ContainsAny(opts.RemotePath, "\x00\r\n")) {
+		return nil, fmt.Errorf("remote directory must be an absolute path")
+	}
+	normalized := make([]models.ImageInfo, len(images))
+	seen := make(map[string]bool, len(images))
+	for i, img := range images {
+		name, tag, ok := parser.RepoTag(img.FullName())
+		if !ok || img.Name == "" || (img.Tag != "" && tag != img.Tag) {
+			return nil, fmt.Errorf("invalid reference for image %d", i+1)
+		}
+		img.Name, img.Tag = name, tag
+		key := img.FullName()
+		if seen[key] {
+			return nil, fmt.Errorf("duplicate reference for image %d", i+1)
+		}
+		seen[key] = true
+		normalized[i] = img
+	}
+	return normalized, nil
 }

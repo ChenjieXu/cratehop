@@ -182,7 +182,7 @@ func cloneStatus(src *models.TaskStatus) *models.TaskStatus {
 }
 
 // Verify interface satisfaction at compile time.
-var _ EventEmitter = (*events.Emitter)(nil)
+var _ EventEmitter = events.Emitter(nil)
 
 // Shutdown rejects new transfers, interrupts active work and waits for cleanup.
 func (m *Manager) Shutdown(ctx context.Context) error {

@@ -6,8 +6,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/chenjiexu/cratehop/internal/parser"
 	"github.com/chenjiexu/cratehop/models"
-	"github.com/distribution/reference"
 	"github.com/docker/docker/api/types/filters"
 	"github.com/docker/docker/api/types/image"
 )
@@ -22,7 +22,7 @@ func (m *Manager) GetLocalImages() ([]models.ImageInfo, error) {
 	var result []models.ImageInfo
 	for _, img := range images {
 		for _, repoTag := range img.RepoTags {
-			name, tag, ok := repoTagParts(repoTag)
+			name, tag, ok := parser.RepoTag(repoTag)
 			if !ok {
 				continue
 			}
@@ -50,7 +50,7 @@ func (m *Manager) ImageExists(imageName string) (bool, error) {
 func (m *Manager) ImageExistsContext(ctx context.Context, imageName string) (bool, error) {
 	// Keep the existing name-only query (any tag). An explicitly empty
 	// tag, e.g. registry:5000/app:, means latest.
-	name, tag, ok := repoTagParts(imageName)
+	name, tag, ok := parser.RepoTag(imageName)
 	if !ok {
 		return false, fmt.Errorf("invalid image tag %q", imageName)
 	}
@@ -65,34 +65,11 @@ func (m *Manager) ImageExistsContext(ctx context.Context, imageName string) (boo
 	}
 	for _, img := range images {
 		for _, ref := range img.RepoTags {
-			repo, version, valid := repoTagParts(ref)
+			repo, version, valid := parser.RepoTag(ref)
 			if valid && repo == name && (anyTag || tag == version) {
 				return true, nil
 			}
 		}
 	}
 	return false, nil
-}
-
-func defaultEmptyTag(ref string) string {
-	if strings.HasSuffix(ref, ":") && !strings.Contains(ref, "@") {
-		return ref + "latest"
-	}
-	return ref
-}
-
-// RepoTags excludes digest references, which cannot be represented by ImageInfo.
-func repoTagParts(ref string) (string, string, bool) {
-	named, err := reference.ParseNormalizedNamed(defaultEmptyTag(ref))
-	if err != nil {
-		return "", "", false
-	}
-	if _, digest := named.(reference.Digested); digest {
-		return "", "", false
-	}
-	tagged, ok := reference.TagNameOnly(named).(reference.Tagged)
-	if !ok {
-		return "", "", false
-	}
-	return reference.FamiliarName(named), tagged.Tag(), true
 }

@@ -1,0 +1,4 @@
+# CrateHop / examples/invalid.txt
+alpine:3.21
+bad image
+app@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
