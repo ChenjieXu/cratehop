@@ -1,0 +1,87 @@
+# Go
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+*.test
+*.out
+go.work
+
+# Frontend
+frontend/node_modules/
+frontend/dist/
+
+# Wails
+build/bin/
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Local configuration
+config.yaml
+
+# Logs
+*.log
+
+# Generated bindings and local build metadata
+/frontend/wailsjs/
+/frontend/package.json.md5
+/docker-mover
+/wailsbindings
+*.syso
+go.work.sum
+coverage.*
+/coverage/
+
+# Local state and development assistants
+.claude/
+.omc/
+.codex/
+/state/
+/CLAUDE.md
+
+# Credentials, private configuration and exports
+.env
+.env.*
+!.env.example
+.npmrc
+config.yml
+config.local.*
+.docker/
+.ssh/
+known_hosts*
+id_rsa*
+id_ecdsa*
+id_ed25519*
+*.pem
+*.key
+*.p12
+*.pfx
+*.ppk
+*.tar
+*.tar.gz
+*.tgz
+
+# Local prototype notes predating the open-source tree
+/docs/layout-mockup*.html
+/docs/使用说明.md
+/docs/开发指南.md
+/docs/接口文档.md
+/docs/架构文档.md
+/docs/竞品分析.md
+/docs/设计文档.md
+/cratehop
+
+# Unused Wails template materials
+/frontend/src/assets/fonts/
+/frontend/src/assets/images/
+/frontend/README.md
+/build/README.md

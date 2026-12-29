@@ -1,0 +1,82 @@
+# Contributing to CrateHop
+
+English and Chinese reports and pull requests are welcome. Use the issue templates for bugs and feature requests. For vulnerabilities and accidental disclosures, follow [SECURITY.md](SECURITY.md) privately.
+
+## Set up a checkout
+
+Use Go 1.24 or newer, Node.js 22.12 or newer with npm, and the Wails v2 CLI matching `go.mod`. Run commands from the repository root. The Makefile requires GNU Make and a POSIX shell. On Windows you can run the individual commands in Git Bash.
+
+```sh
+go install github.com/wailsapp/wails/v2/cmd/wails@v2.11.0
+wails doctor
+make setup
+make check build
+```
+
+Make sure the Go binary directory is on your PATH. Resolve any missing native build tools reported by Wails. [CI](.github/workflows/ci.yml) uses the WebKitGTK 4.1 development headers on Ubuntu 24.04. For WebKitGTK 4.0, run `make build WAILS_FLAGS=`.
+
+| Target | Purpose |
+| --- | --- |
+| `make setup` | Download Go modules and install the locked npm dependency tree. This replaces `frontend/node_modules`. |
+| `make bindings` | Create the Go embed input and regenerate the Wails runtime and types. |
+| `make frontend` | Generate bindings, type-check Vue and build production assets. |
+| `make check` | Build frontend assets, check Go formatting and module integrity, run vet, Go tests and Vitest. |
+| `make race` | Run Go tests with the race detector on a supported native toolchain. |
+| `make build` | Build the native application in `build/bin/`. |
+
+### Without Make
+
+These commands use the same order as CI. Go embeds `frontend/dist` when compiling the bindings generator, so a clean checkout needs a placeholder before Vite builds the real assets.
+
+```sh
+if [ "$(go env GOHOSTOS)" = darwin ]; then
+  export SDKROOT="$(xcrun --sdk macosx --show-sdk-path)"
+fi
+go mod download
+go mod verify
+cd frontend
+npm ci --registry=https://registry.npmjs.org --replace-registry-host=always
+mkdir -p dist
+touch dist/.keep
+cd ..
+wails generate module
+cd frontend
+npm test
+npm run build
+cd ..
+go vet ./...
+go test ./...
+wails build -m -s -skipbindings -skipembedcreate -nosyncgomod -trimpath
+```
+
+Append `-tags webkit2_41` to the last command on WebKitGTK 4.1. Always regenerate bindings and rebuild frontend assets before packaging. The final command skips these phases and leaves module resolution to the preceding steps.
+
+## Submit a change
+
+1. Start with a focused branch and describe the user-visible problem. For fixes, reproduce the failure with a regression test. For refactors, record the cleanup plan and lock down existing behavior first.
+2. Keep patches small, run `gofmt` on edited Go files and reuse existing components and dependencies. Document any new dependency or compatibility change.
+3. Run `make check build` and use `make race` for concurrency changes. Describe any checks that require a real Docker daemon or SSH host. Use only isolated test hosts you control.
+4. Stage specific paths. Inspect `git diff --cached` for credentials, usernames, private paths, hostnames, image registries and generated files. Redact screenshots and logs too.
+5. Use a short intent line explaining why a commit is necessary, followed by relevant Lore trailers. Example:
+
+```text
+Keep cancellation visible when the transfer ends early
+
+Constraint: Completion events may arrive before the start request resolves
+Confidence: high
+Scope-risk: narrow
+Tested: Frontend store regression tests
+Not-tested: Live SSH transfer
+```
+
+Open a pull request with the test results and any remaining risks. Keep review comments specific and respectful. Contributions are covered by the [MIT license](LICENSE).
+
+## Before making a release public
+
+- [ ] Inspect tracked files, prior history, build metadata, logs and screenshots for secrets and personal data. Follow [SECURITY.md](SECURITY.md) if anything leaked.
+- [ ] Verify license notices, redistribution rights for bundled assets, project metadata, version numbers and changelog.
+- [ ] Build from a clean checkout. Check native CI results on Linux, macOS and Windows. Record OS and architecture for each artifact.
+- [ ] Launch each advertised package and exercise host verification, transfer, remote skip, cancellation and failure recovery with disposable test data.
+- [ ] Verify checksums and document signing or notarization status. Report known limitations and publish only packages explicitly approved for distribution.
+
+CI checks and builds the application. It has no release or deployment step.

@@ -1,0 +1,47 @@
+<script setup lang="ts">
+import { ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
+import Dialog from './ui/Dialog.vue'
+import { GetSettings, UpdateSettings, LoadConfig } from '../../wailsjs/go/main/App'
+import { useHostStore } from '@/stores/host'
+
+const hosts = useHostStore()
+const { t } = useI18n()
+const props = defineProps<{ open: boolean }>()
+const emit = defineEmits<{ 'update:open': [value: boolean] }>()
+const timeout = ref(10)
+const level = ref('INFO')
+const error = ref('')
+const busy = ref(false)
+async function load(reload=false) {
+  busy.value = true
+  error.value = ''
+  try {
+    if (reload) { await LoadConfig(); await hosts.fetchHosts() }
+    const settings = await GetSettings()
+    timeout.value = settings.timeout
+    level.value = settings.level.toUpperCase()
+  } catch (e) { error.value = String(e) }
+  finally { busy.value = false }
+}
+watch(() => props.open, open => { if (open) void load() })
+async function save() {
+  busy.value = true
+  try { await UpdateSettings(timeout.value, level.value); emit('update:open', false) }
+  catch (e) { error.value = String(e) }
+  finally { busy.value = false }
+}
+</script>
+<template>
+  <Dialog :open="open" :title="t('work.settings')" @update:open="emit('update:open',$event)">
+    <form class="host-form" @submit.prevent="save">
+      <label>{{ t('work.timeout') }}<input type="number" v-model.number="timeout" required min="1" max="300" /></label>
+      <label>{{ t('work.level') }}<select v-model="level"><option v-for="v in ['DEBUG','INFO','WARN','ERROR']" :key="v">{{ v }}</option></select></label>
+      <p v-if="error" class="wide text-destructive">{{ error }}</p>
+      <div class="wide flex justify-end gap-2 mt-3">
+        <button type="button" class="action" :disabled="busy" @click="load(true)">{{ t('work.reload') }}</button>
+        <button class="action primary" :disabled="busy">{{ t('work.save') }}</button>
+      </div>
+    </form>
+  </Dialog>
+</template>

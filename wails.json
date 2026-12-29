@@ -1,0 +1,19 @@
+{
+  "$schema": "https://wails.io/schemas/config.v2.json",
+  "name": "CrateHop",
+  "outputfilename": "cratehop",
+  "frontend:install": "npm ci",
+  "frontend:build": "npm run build",
+  "frontend:dev:watcher": "npm run dev",
+  "frontend:dev:serverUrl": "auto",
+  "author": {
+    "name": "Chenjie Xu"
+  },
+  "info": {
+    "productName": "CrateHop",
+    "productVersion": "0.1.0",
+    "comments": "Transfer Docker images over SSH",
+    "copyright": "Copyright (c) 2026 许晨杰",
+    "companyName": "CrateHop"
+  }
+}

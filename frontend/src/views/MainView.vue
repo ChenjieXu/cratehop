@@ -1,0 +1,152 @@
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
+import { useDark, useToggle } from '@vueuse/core'
+import { Boxes, Activity, History, Moon, Sun, Languages, Terminal, Settings2, ArrowRight, Square, Pause, Play, Server, CheckCheck, SlidersHorizontal } from 'lucide-vue-next'
+import HostConfig from '@/components/HostConfig.vue'
+import SidebarOptions from '@/components/SidebarOptions.vue'
+import ImageInput from '@/components/ImageInput.vue'
+import ImageTable from '@/components/ImageTable.vue'
+import ProgressPanel from '@/components/ProgressPanel.vue'
+import HistoryView from './HistoryView.vue'
+import LogWindow from '@/components/LogWindow.vue'
+import SettingsDialog from '@/components/SettingsDialog.vue'
+import { useHostStore } from '@/stores/host'
+import { useImageStore } from '@/stores/image'
+import { useTaskStore } from '@/stores/task'
+import { useToast } from '@/components/ui/toast'
+import { formatBytes } from '@/utils/format'
+import { models } from '../../wailsjs/go/models'
+import { PauseTransfer, ResumeTransfer } from '../../wailsjs/go/main/App'
+
+const { t, locale } = useI18n()
+const dark = useDark()
+const toggleDark = useToggle(dark)
+const { toast } = useToast()
+const hosts = useHostStore()
+const images = useImageStore()
+const tasks = useTaskStore()
+const tab = ref('images')
+const tabs = [{ id:'images', icon:Boxes }, { id:'tasks', icon:Activity }, { id:'history', icon:History }]
+const logs = ref(false)
+const settings = ref(false)
+const pending = ref(false)
+const paused = ref(false)
+const stopping = ref(false)
+const locked = computed(() => pending.value || tasks.isRunning)
+const options = ref(new models.TransferOptions({
+  compress:false, compressFormat:'gzip', stream:false, concurrency:3,
+  skipExisting:true, cleanupAfterLoad:true, remotePath:'/tmp', useSudo:false,
+}))
+const selected = computed(() => images.selectedImages)
+const size = computed(() => selected.value.reduce((n, i) => n + (i.size ?? 0), 0))
+const validPath = computed(() => options.value.stream || options.value.remotePath.startsWith('/'))
+const canStart = computed(() => hosts.currentHost && selected.value.length && validPath.value && !locked.value)
+watch(() => hosts.currentHostId, () => { options.value.useSudo = false })
+watch([() => hosts.currentHost, () => images.images, () => images.images.length,
+  () => options.value.useSudo, () => tasks.history[0]?.id], () => {
+    void images.checkRemoteStatus(hosts.currentHostId, options.value.useSudo)
+  }, { immediate: true })
+watch(() => tasks.isRunning, running => {
+  if (!running) { paused.value = false; stopping.value = false }
+})
+
+async function run(action: 'start'|'pause'|'stop') {
+  if (pending.value) return
+  pending.value = true
+  try {
+    if (action === 'start') {
+      const batch = selected.value.map(i => new models.ImageInfo({ name:i.name, tag:i.tag, size:i.size ?? 0 }))
+      await tasks.startTransfer(hosts.currentHostId, batch, options.value, hosts.currentHost?.name)
+      tab.value = 'tasks'
+    } else if (action === 'stop') {
+      stopping.value = true
+      await tasks.stopTransfer()
+    } else {
+      await (paused.value ? ResumeTransfer() : PauseTransfer())
+      paused.value = tasks.isRunning && !paused.value
+    }
+  } catch (e) {
+    stopping.value = false
+    toast({ title:t('work.error'), description:String(e), variant:'destructive' })
+  } finally { pending.value = false }
+}
+function retry() {
+  if (!tasks.taskStatus) return
+  images.selectUnfinished(tasks.taskStatus.tasks)
+  tab.value = 'images'
+}
+
+function language() {
+  locale.value = locale.value === 'zh' ? 'en' : 'zh'
+  localStorage.setItem('language', locale.value)
+}
+</script>
+
+<template>
+  <div class="workspace">
+    <header class="topbar">
+      <div class="brand"><img src="../assets/mark.svg" alt="" width="35" /><span>Crate<b>Hop</b></span></div>
+      <nav>
+        <button v-for="item in tabs" :key="item.id" :aria-current="tab===item.id ? 'page' : undefined" @click="tab=item.id">
+          <component :is="item.icon" />{{ t('header.'+item.id) }}
+          <i v-if="item.id==='tasks' && tasks.isRunning" class="dot live" />
+        </button>
+      </nav>
+      <div class="tools">
+        <button :title="t('work.logs')" @click="logs=true"><Terminal /></button>
+        <button title="中文 / English" @click="language"><Languages /></button>
+        <button :title="t('work.theme')" @click="toggleDark()"><Sun v-if="dark"/><Moon v-else /></button>
+        <button :title="t('work.settings')" @click="settings=true"><Settings2 /></button>
+      </div>
+    </header>
+    <aside>
+      <fieldset :disabled="locked">
+        <legend><Server />{{ t('work.target') }}</legend>
+        <HostConfig />
+      </fieldset>
+      <fieldset :disabled="locked">
+        <legend><SlidersHorizontal />{{ t('sidebar.options') }}</legend>
+        <SidebarOptions v-model="options" />
+      </fieldset>
+    </aside>
+    <main>
+      <section v-show="tab==='images'" class="queue">
+        <ImageInput />
+        <ImageTable />
+      </section>
+      <section v-if="tab==='tasks'" class="scrollview">
+        <div class="queue-head">
+          <h1>{{ t('progress.title') }}</h1>
+          <button v-if="!locked && tasks.taskStatus && (tasks.taskStatus.failedImages || tasks.taskStatus.cancelledImages)" class="action" @click="retry">{{ t('work.retry') }}</button>
+        </div>
+        <ProgressPanel />
+      </section>
+      <section v-if="tab==='history'" class="scrollview">
+        <h1>{{ t('history.title') }}</h1>
+        <HistoryView />
+      </section>
+    </main>
+    <footer class="runbar">
+      <template v-if="tasks.isRunning">
+        <button class="runstate" @click="tab='tasks'"><Activity />
+          {{ stopping ? t('work.stopping') : paused ? t('work.paused') : t('progress.title') }}
+          <strong>{{ Math.floor(tasks.overallProgress) }}%</strong>
+        </button>
+        <button class="action" :disabled="pending || stopping" @click="run('pause')">
+          <Play v-if="paused" /><Pause v-else />{{ t(paused ? 'work.resume' : 'work.pause') }}
+        </button>
+        <button class="action danger" :disabled="pending || stopping" @click="run('stop')"><Square />{{ t('images.stop') }}</button>
+      </template>
+      <template v-else>
+        <div class="selection"><CheckCheck />{{ t('sidebar.selected') }} <b>{{ selected.length }}</b> / {{ images.images.length }}
+          <span v-if="size">{{ formatBytes(size) }}{{ selected.some(i=>!i.size) ? ' +' : '' }}</span>
+        </div>
+        <span v-if="!hosts.currentHost || !validPath" class="hint">{{ t(!hosts.currentHost ? 'toast.selectHost' : 'work.path') }}</span>
+        <button class="action primary" :disabled="!canStart" @click="run('start')">{{ t('images.startTransfer') }}<ArrowRight /></button>
+      </template>
+    </footer>
+    <LogWindow v-model:visible="logs" />
+    <SettingsDialog v-model:open="settings" />
+  </div>
+</template>
