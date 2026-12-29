@@ -4,6 +4,8 @@
 
 ## English
 
+**Check your version.** The inventory stop and single-document configuration checks below apply to the 0.3.1 source preview. The v0.3.0 download can continue sending on an inventory error even when skipping is enabled.
+
 ### Narrow down the failure
 
 From the source tree, with `cratehop` on your PATH, run these checks separately. None sends images.
@@ -14,7 +16,7 @@ cratehop plan --json --file examples/images.txt
 cratehop doctor
 ```
 
-The [offline example](../examples/images.txt) yields **3 images, 1 duplicate, 0 issues**. The [invalid example](../examples/invalid.txt) intentionally fails on lines 3 and 4 with exit code 2. Planning checks syntax only.
+The [offline example](https://github.com/ChenjieXu/cratehop/blob/main/examples/images.txt) yields **3 images, 1 duplicate, 0 issues**. The [invalid example](https://github.com/ChenjieXu/cratehop/blob/main/examples/invalid.txt) intentionally fails on lines 3 and 4 with exit code 2. Planning checks syntax only.
 
 | Symptom | What to check |
 | --- | --- |
@@ -32,9 +34,13 @@ The [offline example](../examples/images.txt) yields **3 images, 1 duplicate, 0 
 
 ### Report a reproducible bug
 
-Use the [bug template](../.github/ISSUE_TEMPLATE/bug_report.md). Include the version, OS/CPU, Docker versions, mode and options, last stage, exit code, expected and actual results. Reduce the input to one synthetic example and include only a redacted error excerpt. Keep real hosts, registry names, configuration, keys, archives and full logs private. Follow [SECURITY.md](../.github/SECURITY.md) for vulnerabilities.
+Use the [bug template](https://github.com/ChenjieXu/cratehop/blob/main/.github/ISSUE_TEMPLATE/bug_report.md). Include the version, OS/CPU, Docker versions, mode and options, last stage, exit code, expected and actual results. Reduce the input to one synthetic example and include only a redacted error excerpt. Keep real hosts, registry names, configuration, keys, archives and full logs private. Follow [SECURITY.md](https://github.com/ChenjieXu/cratehop/blob/main/.github/SECURITY.md) for vulnerabilities.
+
+<a id="简体中文"></a>
 
 ## 简体中文
+
+**先确认版本。** 下文的远端清单失败即停止、拒绝加载多文档配置两项检查适用于 0.3.1 源码预览版。v0.3.0 下载包启用跳过后，清单读取失败仍有可能继续传输。
 
 ### 定位失败阶段
 
@@ -46,7 +52,7 @@ cratehop plan --json --file examples/images.txt
 cratehop doctor
 ```
 
-[离线样例](../examples/images.txt)应得到 **3 个镜像、1 个重复项、0 个错误**。[错误样例](../examples/invalid.txt)故意在第 3、4 行留错，退出码为 2。`plan` 只校验清单格式，镜像是否存在仍需另行确认。
+[离线样例](https://github.com/ChenjieXu/cratehop/blob/main/examples/images.txt)应得到 **3 个镜像、1 个重复项、0 个错误**。[错误样例](https://github.com/ChenjieXu/cratehop/blob/main/examples/invalid.txt)故意在第 3、4 行留错，退出码为 2。`plan` 只校验清单格式，镜像是否存在仍需另行确认。
 
 | 现象 | 排查方法 |
 | --- | --- |
@@ -64,4 +70,4 @@ cratehop doctor
 
 ### 提交可复现的问题
 
-使用[问题模板](../.github/ISSUE_TEMPLATE/bug_report.md)，注明版本、系统与 CPU 架构、两端 Docker 版本、传输模式和选项、最后阶段、退出码、预期及实际结果。尽量用一条虚构镜像引用复现，只附脱敏错误片段。请勿公开真实主机、私有仓库名、配置、密钥、归档或完整日志。安全问题请按 [SECURITY.md](../.github/SECURITY.md) 私下报告。
+使用[问题模板](https://github.com/ChenjieXu/cratehop/blob/main/.github/ISSUE_TEMPLATE/bug_report.md)，注明版本、系统与 CPU 架构、两端 Docker 版本、传输模式和选项、最后阶段、退出码、预期及实际结果。尽量用一条虚构镜像引用复现，只附脱敏错误片段。请勿公开真实主机、私有仓库名、配置、密钥、归档或完整日志。安全问题请按 [SECURITY.md](https://github.com/ChenjieXu/cratehop/blob/main/.github/SECURITY.md) 私下报告。

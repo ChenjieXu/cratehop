@@ -2,7 +2,7 @@
 
 **Move Docker images over SSH to a server that cannot reach a registry.** Select images on your workstation, review the destination and load them on a Linux server, NAS or edge device. Stream straight into Docker or resume interrupted archive uploads.
 
-[简体中文](README.zh-CN.md) · [Download v0.3.0](https://github.com/ChenjieXu/cratehop/releases/tag/v0.3.0) · [CLI](docs/cli.md) · [Troubleshooting](docs/troubleshooting.md) · [Architecture](docs/architecture.md) · [Contributing](.github/CONTRIBUTING.md) · [Security](.github/SECURITY.md) · [MIT](LICENSE)
+[简体中文](README.zh-CN.md) · [Documentation](https://chenjiexu.github.io/cratehop/) · [Download v0.3.0](https://github.com/ChenjieXu/cratehop/releases/tag/v0.3.0) · [CLI](docs/cli.md) · [Troubleshooting](docs/troubleshooting.md) · [Architecture](docs/architecture.md) · [Contributing](.github/CONTRIBUTING.md) · [Security](.github/SECURITY.md) · [MIT](LICENSE)
 
 > **Version note** — In v0.3.0, a failed remote listing can let a transfer continue with **Skip existing** enabled. If you need to preserve remote tags, build the [0.3.1 preview](docs/CHANGELOG.md) from `main`. It stops before sending if the list is unavailable or invalid.
 

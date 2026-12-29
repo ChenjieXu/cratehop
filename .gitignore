@@ -89,3 +89,6 @@ id_ed25519*
 # Python release tools
 __pycache__/
 *.pyc
+
+# Generated documentation
+/site/

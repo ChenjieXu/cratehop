@@ -1,0 +1,56 @@
+# CrateHop 中文快速入门
+
+目标服务器连不上镜像仓库时，可以用 CrateHop 把工作站已有的 Docker 镜像通过 SSH 导入服务器。导入完成后，镜像会出现在目标机的 Docker 中。运行容器和迁移数据卷需要另行处理。
+
+[下载 0.3.0 预览版](https://github.com/ChenjieXu/cratehop/releases/tag/v0.3.0){ .md-button .md-button--primary }
+[下载离线清单检查器](https://github.com/ChenjieXu/cratehop/releases/download/v0.3.0/CrateHop-0.3.0-planner.html){ .md-button }
+
+!!! warning "先确认版本，再决定是否传输"
+    这里的下载包是 **v0.3.0**。即使打开「跳过远端已有标签」，远端清单读取失败时仍可能发送镜像并替换同名标签。如果要保留远端标签，可从 [main 分支构建 0.3.1 预览版](https://github.com/ChenjieXu/cratehop/blob/main/README.zh-CN.md#从源码构建)。新版启用跳过后，清单不完整时会停止整批发送。
+
+## 先离线试一遍
+
+用支持 WebAssembly 的浏览器打开下载的 HTML，点「载入示例」。检查器在本机整理清单，无需启动 Docker 或连接服务器。
+
+- 示例中两条 nginx 引用指向同一标签，`alpine` 自动补为 `alpine:latest`。结果应为 **3 个有效镜像、1 个重复项、0 个错误行**。
+- 点「试试错误示例」，选择报错的行定位问题。重新载入正常示例，点「下载清单」保存 `images.txt`。
+- 实际清单用 UTF-8 文本，每行一个镜像。建议明确填写标签。清单检查只验证格式，镜像是否存在还要在工作站确认。
+
+## 选择安装包
+
+按**运行 CrateHop 的工作站**选择[桌面或命令行压缩包](index.md#get-the-right-package)，对照[同版校验文件](https://github.com/ChenjieXu/cratehop/releases/download/v0.3.0/SHA256SUMS)核对下载内容。
+
+桌面版支持 Apple 芯片的 macOS 13 及以上、Windows x64 和 Linux x64。macOS 包采用临时签名，未经 Apple 公证。Windows 包未签名。Linux 需要 GTK 3 和 WebKitGTK 4.1。命令行版另提供 Intel Mac、Windows ARM64 和 Linux ARM64 压缩包。
+
+## 用一个镜像验证传输
+
+1. **添加主机。** 选择一台有权管理的测试机，确认它能运行 Docker 和 POSIX shell。填写 SSH 地址、端口、用户和认证方式。已有可信的 `~/.ssh/known_hosts` 记录时可留空指纹。也可点「预览指纹」，通过服务器控制台或管理员独立核对后再确认。指纹不符时请停止。
+2. **测试连接。** 保存并选中目标主机，点「测试连接」。这里检查的是当前账号直接访问 Docker 的能力。归档目录的写入权限需要单独确认。
+3. **只选一个镜像。** 启动本机 Docker，点「本地镜像」，选择一项适合目标机架构且远端尚无同名标签的小镜像。用「导入清单」确认导入的新条目默认选中。清除筛选后核对底部数量，隐藏的已选项也会传输。
+4. **选模式并开始。** 按下表设置传输选项，刷新远端清单，复核目标主机和已选镜像后点「开始传输」。在「任务」中查看结果。
+
+在 **0.3.1 源码预览版** 中，点击底部已选数量可以打开「核对本次传输」。如果有筛选条件隐藏了已选项，或已关闭「跳过远端已有标签」，开始前会自动弹出此窗口。核对主机、模式和可能被替换的标签。点击「取消选中这些镜像」可以一次排除筛选外的项目。
+
+![0.3.1 源码预览版的批次核对窗口与筛选外镜像提示](screenshots/review.png)
+
+| 场景 | 建议 |
+| --- | --- |
+| 想保留文件或需要在远端重试 sudo | 选「归档传输」，指定已存在、可写的绝对路径。普通上传需要 SCP。 |
+| 网络容易中断 | 在归档模式打开「断点续传」。远端需要兼容的 `stat` 和 `sha256sum` 或 `shasum`。 |
+| 没有空间存放临时归档 | 选「流式直传」。账号须能直接运行 Docker，中断后需要从头再传。 |
+
+## 核对镜像与恢复任务
+
+在两台机器分别运行 [`docker image ls --no-trunc`](https://docs.docker.com/reference/cli/docker/image/ls/)，对照仓库、标签和完整镜像 ID。**跳过远端已有标签**只比较仓库名和标签。同名标签可能对应不同镜像，清单也无法反映检查后发生的变化。
+
+遇到中断，先检查远端是否已加载镜像。在「任务」中点「选中未完成的镜像」，核对后重新开始。只有两次导出的归档字节完全一致，且账号和目录相同，才有机会复用远端残片。具体处理见[故障排查](troubleshooting.md#简体中文)。
+
+## 在终端复现清单结果
+
+解压命令行包，在解压目录执行下面的命令。Windows 将 `./cratehop` 换为 `.\cratehop.exe`。
+
+```sh
+./cratehop plan --file examples/images.txt --json
+```
+
+`plan` 不连接 Docker 或服务器。实际发送需要桌面端保存的主机和显式确认参数 `--yes`。详见[命令行手册](cli.md)。

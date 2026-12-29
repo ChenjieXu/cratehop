@@ -2,17 +2,20 @@
 
 Use `plan` to review an image list offline. Use `send` when a saved SSH host is ready. The CLI shares the desktop parser, host configuration, keyring and transfer engine. It builds without the frontend or Wails CLI.
 
+**Check the version with `cratehop version`.** The download is v0.3.0. The [main branch](https://github.com/ChenjieXu/cratehop/blob/main/README.md#build-a-development-copy) contains the 0.3.1 preview. Both support offline planning. Their behavior differs when a remote inventory fails or a boolean flag has an ambiguous value.
+
 ## Try an offline plan
 
-From the repository root with Go 1.24 or later, run the following commands. The first build may download Go modules. The planner itself needs no Docker daemon, network, credentials or host configuration.
+Extract the [CLI package for your workstation](https://github.com/ChenjieXu/cratehop/releases/tag/v0.3.0) and open a terminal in the extracted directory. The planner needs no Docker daemon, network, credentials or host configuration.
+
+If you prefer to build from source, run `go build -o cratehop ./cmd/cratehop` from the repository root with Go 1.24 or later. The first build may download Go modules.
 
 ```sh
-go build -o cratehop ./cmd/cratehop
 ./cratehop version
 ./cratehop plan --file examples/images.txt --json
 ```
 
-On Windows, build with `-o cratehop.exe` and run `.\cratehop.exe`. The [example](../examples/images.txt) produces this output.
+On Windows, run `.\cratehop.exe` or build with `-o cratehop.exe` first. The [example](https://github.com/ChenjieXu/cratehop/blob/main/examples/images.txt) produces this output.
 
 ```json
 {"images":["nginx:1.27-alpine","redis:7.4","alpine:latest"],"duplicates":1,"issues":[]}
@@ -43,20 +46,22 @@ The final command intentionally exits with code 2. Its JSON identifies `invalid_
 
 `doctor` gives the local Docker API three seconds to answer a read-only ping. It skips non-local endpoints, including TCP, and does not start Docker, list images or check SSH. A successful ping only confirms that the local API responds.
 
-Create a destination in CrateHop Desktop and verify its SSH host key independently. The CLI uses the saved fingerprint or the user's SSH known-hosts file. Password authentication may require unlocking the system keyring. `hosts` prints only IDs and display names. Use an exact ID or a unique, case-sensitive display name. Ambiguous selections fail. If you restore `config.yaml` manually, keep all hosts and settings in one YAML document. Additional documents block loading to prevent data loss on the next save.
+Create a destination in CrateHop Desktop and verify its SSH host key independently. The CLI uses the saved fingerprint or the user's SSH known-hosts file. Password authentication may require unlocking the system keyring. `hosts` prints only IDs and display names. Use an exact ID or a unique, case-sensitive display name. Ambiguous selections fail. If you restore `config.yaml` manually, keep all hosts and settings in one YAML document. The 0.3.1 preview blocks loading additional documents to prevent data loss on the next save.
 
 ## Send a reviewed batch
 
 The commands below **perform real transfers**. Replace `lab` with a saved destination. Each command requires `--yes`. Omitting it exits before connecting. Use `plan` for a preview.
 
-Boolean flags such as `--sudo` enable the option on their own. Use `--sudo=false` to disable it explicitly. CrateHop rejects a separate boolean value immediately after a bare flag, including `--yes false`, `--sudo off` and `--gzip no`. To send an image named `false`, use `--yes -- false` or specify a tag such as `false:v2`.
+Boolean flags such as `--sudo` enable the option on their own. Use `--sudo=false` to disable it explicitly. The 0.3.1 preview rejects a separate boolean value immediately after a bare flag. In v0.3.0 the value can become an unintended image name. Avoid `--yes false`, `--sudo off` and `--gzip no`. To send an image named `false`, use `--yes -- false` or specify a tag such as `false:v2`.
 
 ```sh
 ./cratehop send --host lab --file examples/images.txt --gzip --resume --yes
 ./cratehop send --host lab --stream --skip-existing --yes alpine:3.21
 ```
 
-CrateHop uses the Docker SDK environment, including `DOCKER_HOST`, for the source. It pulls missing images and reuses existing local tags. Loading an image may replace a remote tag. To check for matching remote tags first, use `--skip-existing`. This compares names and tags only. If the remote inventory is unavailable with `--skip-existing`, CrateHop stops the entire batch before sending any images. Check remote Docker access before retrying. Without this flag, CrateHop sends the selected images without checking remote tags.
+CrateHop uses the Docker SDK environment, including `DOCKER_HOST`, for the source. It pulls missing images and reuses existing local tags. Loading an image may replace a remote tag. To check for matching remote tags first, use `--skip-existing`. This compares names and tags only. Without this flag, CrateHop sends the selected images without checking remote tags.
+
+**If the inventory fails with `--skip-existing` enabled**, v0.3.0 can still send images and replace existing tags. The 0.3.1 preview stops the entire batch before sending any images. Check remote Docker access before retrying.
 
 | Flag | Behavior |
 | --- | --- |
