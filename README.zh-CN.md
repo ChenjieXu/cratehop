@@ -2,13 +2,13 @@
 
 **通过 SSH 把工作站上的 Docker 镜像传到内网服务器、NAS 或边缘设备。** 目标主机无需访问镜像仓库。可以直接写入远端 Docker，也可以先传归档，在网络中断后接着上传。
 
-[English](README.md) · [命令行](docs/cli.md) · [故障排查](docs/troubleshooting.md#简体中文) · [架构与验证](docs/architecture.md) · [贡献指南](CONTRIBUTING.md) · [安全反馈](SECURITY.md) · [MIT 许可](LICENSE)
+[English](README.md) · [下载预览版](https://github.com/ChenjieXu/cratehop/releases/tag/v0.3.0) · [命令行](docs/cli.md) · [故障排查](docs/troubleshooting.md#简体中文) · [架构与验证](docs/architecture.md) · [贡献指南](CONTRIBUTING.md) · [安全反馈](SECURITY.md) · [MIT 许可](LICENSE)
 
 ![CrateHop 镜像队列与远端标签对照，使用示例主机和镜像](docs/screenshots/queue.png)
 
 ## 不启动 Docker 也能试用
 
-**源码预览版** · [版本记录](CHANGELOG.md) · [构建与校验发布包](RELEASING.md)
+**[下载离线检查器](https://github.com/ChenjieXu/cratehop/releases/download/v0.3.0/CrateHop-0.3.0-planner.html)** · [版本记录](CHANGELOG.md) · [构建与校验发布包](RELEASING.md)
 
 | 入口 | 第一次可以这样试 |
 | --- | --- |

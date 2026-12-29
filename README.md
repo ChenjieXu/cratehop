@@ -2,13 +2,13 @@
 
 **Move Docker images over SSH to a server that cannot reach a registry.** Select images on your workstation, review the destination and load them on a Linux server, NAS or edge device. Stream straight into Docker or resume interrupted archive uploads.
 
-[简体中文](README.zh-CN.md) · [CLI](docs/cli.md) · [Troubleshooting](docs/troubleshooting.md) · [Architecture](docs/architecture.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [MIT](LICENSE)
+[简体中文](README.zh-CN.md) · [Download the preview](https://github.com/ChenjieXu/cratehop/releases/tag/v0.3.0) · [CLI](docs/cli.md) · [Troubleshooting](docs/troubleshooting.md) · [Architecture](docs/architecture.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [MIT](LICENSE)
 
 ![CrateHop with four selected images and the destination inventory, using example data](docs/screenshots/dark.png)
 
 ## Try it without a Docker daemon
 
-**Source preview** · [What changed](CHANGELOG.md) · [Build and verify packages](RELEASING.md)
+**[Download the offline planner](https://github.com/ChenjieXu/cratehop/releases/download/v0.3.0/CrateHop-0.3.0-planner.html)** · [What changed](CHANGELOG.md) · [Build and verify packages](RELEASING.md)
 
 | Start with | What to try |
 | --- | --- |

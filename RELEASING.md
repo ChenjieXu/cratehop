@@ -5,7 +5,7 @@ The build produces local preview packages. Publication is a separate maintainer 
 ## Prepare the tree
 
 1. Update `internal/version/version.go`, `wails.json`, `frontend/package.json` and both version fields at the root of the npm lock together. Start [CHANGELOG.md](CHANGELOG.md) with the candidate version. Review the [compatibility notes](README.md#compatibility).
-2. Run `make release-check` with Go 1.24+, Python 3.10+ and Node 22.12+. This exercises the actual CLI and WebAssembly parser on matching inputs. Review [third-party notices](scripts/notices.py) when dependency versions change. The fallback MIT notice for `@vue/devtools-api` is restricted to the locked 6.6.4 archive. Check attribution before distribution.
+2. Run `make release-check` with Go 1.24+, Python 3.10+ and Node 22.12+. This exercises the actual CLI and WebAssembly parser on matching inputs. Review [third-party notices](scripts/notices.py) when dependency versions change. The [upstream MIT notice](https://github.com/vuejs/vue-devtools/blob/v6.6.4/LICENSE) for `@vue/devtools-api` is restricted to the locked 6.6.4 archive. Check attribution again on upgrades.
 3. Commit the reviewed changes. Use a **fresh checkout** of that commit with no local configuration, vendored overrides or unreleased assets. Record `git rev-parse HEAD`. The prepare command requires Git metadata and an unused output path. An extracted source ZIP supports builds and tests but cannot attest a Git revision.
 
 ## Prepare a native candidate

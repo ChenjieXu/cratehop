@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased · CrateHop 0.3.0 preview
+## [CrateHop 0.3.0 preview](https://github.com/ChenjieXu/cratehop/releases/tag/v0.3.0)
 
 - Plan an image list offline with the desktop sample, the CLI or a single-file browser tool. All three use the same parser, default tags, duplicate detection and physical line numbers.
 - Review before import, reject an entire invalid batch and copy selected references for reuse.

@@ -12,11 +12,12 @@ SEPARATOR = "\n\n" + "-" * 70 + "\n\n"
 LICENSE = re.compile(r"(?:licen[cs]e|copying)(?:[._-].*)?", re.I)
 NOTICE = re.compile(r"(?:notice|patents|thirdpartynoticetext)(?:[._-].*)?", re.I)
 
-# The 6.6.4 tarball ships only package.json and lib/. Preserve the MIT
-# attribution from the previous distribution for this exact archive only.
+# The npm tarball omits the repository license. Use the tagged upstream copy.
+# https://github.com/vuejs/vue-devtools/blob/v6.6.4/LICENSE
 DEVTOOLS_INTEGRITY = "sha512-sGhTPMuXqZ1rVOk32RylztWkfXTRhuS7vgAKv0zjqk8gbsHkJ7xfFf+jbySxt7tWObEJwyKaHMikV/WGDiQm8g=="
-DEVTOOLS_LICENSE = """MIT License
-Guillaume Chau (author)
+DEVTOOLS_LICENSE = """The MIT License (MIT)
+
+Copyright (c) 2014-present Evan You
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -62,7 +63,7 @@ def documents(label, directory, prefix="", fallback=None):
     if not found and not prefix:
         if not fallback:
             raise ValueError(f"Missing LICENSE for {label}")
-        yield f"{label} · MIT (package.json)\n\n{fallback.strip()}"
+        yield f"{label} · MIT (upstream v6.6.4)\n\n{fallback.strip()}"
 
 
 def go_notices(root, *, cli=False):

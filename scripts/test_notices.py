@@ -114,6 +114,16 @@ class NoticeTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "npm ci"):
             self.render()
 
+    def test_locked_devtools_keeps_upstream_copyright(self):
+        path = self.add_npm("@vue/devtools-api", "6.6.4", integrity=notices.DEVTOOLS_INTEGRITY)
+        (path / "license.md").unlink()
+        meta = path / "package.json"
+        meta.write_text(json.dumps({**json.loads(meta.read_text()), "license": "MIT"}))
+        self.assertIn("Copyright (c) 2014-present Evan You", self.render())
+        self.packages["node_modules/@vue/devtools-api"]["integrity"] = "different"
+        with self.assertRaisesRegex(ValueError, "devtools"):
+            self.render()
+
     def test_new_devtools_version_requires_review(self):
         path = self.add_npm("@vue/devtools-api", "6.6.5", license="MIT")
         (path / "license.md").unlink()
