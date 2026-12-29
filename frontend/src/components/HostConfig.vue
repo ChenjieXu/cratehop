@@ -2,7 +2,7 @@
 import { ref, computed, nextTick } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Server, Plus, Pencil, ShieldCheck, Cable, Trash2, LoaderCircle } from 'lucide-vue-next'
-import { useHostStore, useEndpointProbe, fingerprintPattern, isStaleConfig } from '@/stores/host'
+import { useHostStore, useEndpointProbe, fingerprintPattern, configErrorText } from '@/stores/host'
 import { models } from '../../wailsjs/go/models'
 import Dialog from './ui/Dialog.vue'
 
@@ -82,7 +82,7 @@ async function save() {
       {{ hosts.connectionStatus==='success' ? t('sidebar.connected') : t('hosts.testConnection') }}
     </button>
   </div>
-  <p v-if="hosts.connectionError" role="alert" class="note text-destructive">{{ isStaleConfig(hosts.connectionError) ? t('hosts.stale') : hosts.connectionError }}</p>
+  <p v-if="hosts.connectionError" role="alert" class="note text-destructive">{{ configErrorText(hosts.connectionError, t) }}</p>
   <Dialog :open="open" :title="form.id ? t('hosts.manageTitle') : t('sidebar.addHost')" @update:open="close">
     <form class="host-form" @submit.prevent="save">
       <template v-if="!deleting">
@@ -123,7 +123,7 @@ async function save() {
         <label class="wide flex gap-2"><input v-model="form.isDefault" type="checkbox" />{{ t('hosts.default') }}</label>
       </template>
       <p v-else class="wide">{{ t('work.confirmDelete') }} {{ form.name }}?</p>
-      <p v-if="error" role="alert" class="wide text-destructive break-all">{{ isStaleConfig(error) ? t('hosts.stale') : error }}</p>
+      <p v-if="error" role="alert" class="wide text-destructive break-all">{{ configErrorText(error, t) }}</p>
       <div class="wide flex items-center gap-2 justify-end">
         <button v-if="form.id && !deleting" type="button" class="action danger mr-auto" :title="t('work.remove')" :disabled="saving" @click="discard(); deleting=true"><Trash2 /></button>
         <button type="button" class="action" :disabled="saving" @click="close">{{ t('work.cancel') }}</button>

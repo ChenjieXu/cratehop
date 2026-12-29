@@ -43,3 +43,19 @@ it('explains why a failed inventory check blocked the batch without blaming the 
   expect(html).toContain('未发送')
   expect(html).not.toContain('class="stages"')
 })
+
+it.each(['en','zh'])('shows both endpoints for a redirected retry even with identical display names (%s)', async locale => {
+  const app = createSSRApp(TransferReview, {
+    host:{name:'NAS',host:'new.invalid',user:'deploy',port:22},
+    previous:{name:'NAS',host:'old.invalid',user:'ops',port:2222},
+    options:{skipExisting:true,stream:false},
+  }).use(createPinia()).use(createI18n({legacy:false,locale,messages:{en,zh}}))
+  useImageStore().addImage('example', 'latest')
+  const context = {teleports:{} as Record<string,string>}
+  await renderToString(app,context)
+  const html = context.teleports.body
+  expect(html).toContain('deploy@new.invalid')
+  expect(html).toContain('ops@old.invalid')
+  expect(html).toContain('2222')
+  expect(html).toContain(locale === 'zh' ? '上次目标' : 'Previous destination')
+})

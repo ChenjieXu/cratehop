@@ -6,7 +6,7 @@ import type { models } from '../../wailsjs/go/models'
 import { useImageStore } from '@/stores/image'
 import Dialog from './ui/Dialog.vue'
 
-const props = defineProps<{ host:models.Host, options:models.TransferOptions }>()
+const props = defineProps<{ host:models.Host, previous?:models.Host, options:models.TransferOptions }>()
 const emit = defineEmits<{ cancel:[], confirm:[] }>()
 const { t } = useI18n()
 const images = useImageStore()
@@ -39,6 +39,10 @@ function clearHidden() {
       <div class="endpoint">
         <Server/><div><strong>{{ host.name }}</strong><small>{{ host.user }}@{{ host.host }} · {{ host.port }}</small></div>
         <span>{{ t(options.stream ? 'work.stream' : 'work.archive') }}</span>
+      </div>
+      <div v-if="previous" class="redirect" role="alert">
+        <TriangleAlert/>
+        <div>{{ t('review.redirect') }}<small>{{ t('review.previous') }} · {{ previous.name }} · {{ previous.user }}@{{ previous.host }}:{{ previous.port }}</small></div>
       </div>
       <dl>
         <div><dt>{{ t('review.missing') }}</dt><dd>{{ summary.missing }}</dd></div>
@@ -79,6 +83,9 @@ function clearHidden() {
 
 <style scoped>
 .batch-review {font-size:13px;font-variant-numeric:tabular-nums}
+.redirect {display:flex;gap:9px;margin-top:14px;padding:11px;border-radius:8px;background:color-mix(in srgb,var(--color-destructive) 7%,transparent);color:var(--color-destructive)}
+.redirect small {display:block;margin-top:4px;color:var(--color-foreground);overflow-wrap:anywhere}
+.redirect svg {margin-top:2px}
 .endpoint,li,.paging,p,.hidden-note {display:flex;align-items:center;gap:9px}
 .endpoint svg,li svg {color:var(--color-primary)}
 svg,.endpoint span,li span,li small {flex:none}

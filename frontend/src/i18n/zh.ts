@@ -5,6 +5,8 @@ export default {
     preview: '预览示例清单',
   },
   review: {
+    redirect: '未完成镜像的目标已变更，请核对新主机后再发送。',
+    previous: '上次目标',
     title: '核对本次传输',
     open: '查看已选镜像和目标主机',
     missing: '远端缺少',
@@ -42,6 +44,7 @@ export default {
     reset: '清除筛选',
   },
   work: {
+    resultsMissing: '部分任务结果尚未读取，请稍后重试。已保留当前选择。',
     refreshRemote: '刷新远端镜像清单',
     resumeHint: '断线后最多重连两次。远端须有 sha256sum 或 shasum。中断时保留残片，校验通过后续传。',
     retry: '选中未完成的镜像',
@@ -177,6 +180,8 @@ export default {
     desc: '管理排队、运行中和定时的传输任务',
   },
   hosts: {
+    busy: '其他操作正在使用配置，请稍后再试。',
+    permissions: '无法锁定配置文件，请检查配置目录的读写权限。',
     stale: 'config.yaml 已在 CrateHop 外被修改。请先进入「设置」点击「重新加载」，再继续操作。',
     loadFailed: '无法读取 config.yaml，已暂停写入。请修复配置文件，再到「设置」点「重新加载」。',
     example: '生产环境',

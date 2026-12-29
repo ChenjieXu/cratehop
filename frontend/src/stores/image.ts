@@ -156,12 +156,13 @@ export const useImageStore = defineStore('image', () => {
   }
 
   const remoteError = ref('')
-  function selectUnfinished(tasks: {status:string, imageName:string, imageTag:string}[]) {
+  function selectUnfinished(tasks: {status:string, imageName:string, imageTag:string}[], expected = 1) {
+    const retryable = tasks.filter(task => task.status === 'failed' || task.status === 'cancelled')
+    if (!retryable.length || retryable.length < expected) return false
     resetFilter()
     const index = new Map(images.value.map(item => [item.fullName, item]))
     deselectAll()
-    for (const task of tasks) {
-      if (task.status !== 'failed' && task.status !== 'cancelled') continue
+    for (const task of retryable) {
       const name = task.imageName
       const tag = task.imageTag
       const fullName = name + ':' + tag
@@ -173,6 +174,7 @@ export const useImageStore = defineStore('image', () => {
         index.set(fullName, added)
       }
     }
+    return true
   }
 
   let remoteRequest = 0

@@ -357,3 +357,21 @@ it.each([
   await listeners.get('TaskCompleted')!(event)
   expect(store.taskStatus.tasks[0].status).toBe('pending')
 })
+
+it('keeps the existing queue selection when no retryable results were received', () => {
+  const store = useImageStore()
+  store.addImage('keep','one')
+  store.query = 'keep'
+  store.selectUnfinished(batch().tasks)
+  expect(store.selectedImages.map(i => i.fullName)).toEqual(['keep:one'])
+  expect(store.query).toBe('keep')
+})
+
+it('does not replace the selection with a partial set of failed rows', () => {
+  const store = useImageStore()
+  store.addImage('keep','one')
+  const { tasks } = batch()
+  tasks[0].status = 'failed'
+  expect(store.selectUnfinished(tasks, 2)).toBe(false)
+  expect(store.selectedImages.map(i => i.fullName)).toEqual(['keep:one'])
+})

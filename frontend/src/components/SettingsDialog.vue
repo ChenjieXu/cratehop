@@ -3,7 +3,7 @@ import { ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Dialog from './ui/Dialog.vue'
 import { GetSettings, UpdateSettings, LoadConfig } from '../../wailsjs/go/main/App'
-import { useHostStore, isStaleConfig } from '@/stores/host'
+import { useHostStore, isStaleConfig, configErrorText } from '@/stores/host'
 
 const hosts = useHostStore()
 const { t } = useI18n()
@@ -48,7 +48,7 @@ async function save() {
       <label>{{ t('work.timeout') }}<input type="number" v-model.number="timeout" :disabled="busy || !ready" required min="1" max="300" /></label>
       <label>{{ t('work.level') }}<select v-model="level" :disabled="busy || !ready"><option v-for="v in ['DEBUG','INFO','WARN','ERROR']" :key="v">{{ v }}</option></select></label>
       <p v-if="hosts.loadFailed" role="alert" class="wide text-destructive">{{ t('hosts.loadFailed') }}</p>
-      <p v-else-if="error" class="wide text-destructive">{{ isStaleConfig(error) ? t('hosts.stale') : error }}</p>
+      <p v-else-if="error" class="wide text-destructive">{{ configErrorText(error, t) }}</p>
       <div class="wide flex justify-end gap-2 mt-3">
         <button type="button" class="action" :disabled="busy" @click="load(true)">{{ t('work.reload') }}</button>
         <button class="action primary" :disabled="busy || !ready || hosts.loadFailed">{{ t('work.save') }}</button>

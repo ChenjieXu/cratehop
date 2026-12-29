@@ -5,6 +5,8 @@ export default {
     preview: 'Preview sample list',
   },
   review: {
+    redirect: 'The destination changed for unfinished images. Check the new host before retrying.',
+    previous: 'Previous destination',
     title: 'Review transfer',
     open: 'Review selected images and destination',
     missing: 'Not on remote',
@@ -42,6 +44,7 @@ export default {
     reset: 'Clear filters',
   },
   work: {
+    resultsMissing: 'Some results are missing. Try again to reload them. Your selection is unchanged.',
     refreshRemote: 'Refresh remote inventory',
     resumeHint: 'Reconnect up to twice. Requires sha256sum or shasum. A partial archive is kept and verified before reuse.',
     retry: 'Select unfinished images',
@@ -177,6 +180,8 @@ export default {
     desc: 'Manage queued, running, and scheduled transfer tasks',
   },
   hosts: {
+    busy: 'Another operation is using the configuration. Try again shortly.',
+    permissions: 'Cannot lock the configuration. Check the directory permissions.',
     stale: 'config.yaml changed outside CrateHop. Reload in Settings before continuing.',
     loadFailed: 'Cannot read config.yaml. Writes are paused. Fix the file and choose Reload in Settings.',
     example: 'Production',

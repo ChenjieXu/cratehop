@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useDark, useToggle } from '@vueuse/core'
 import { Boxes, Activity, History, Moon, Sun, Languages, Terminal, Settings2, ArrowRight, Square, Pause, Play, Server, CheckCheck, SlidersHorizontal, ChevronUp } from 'lucide-vue-next'
@@ -14,7 +14,7 @@ import ProgressPanel from '@/components/ProgressPanel.vue'
 import HistoryView from './HistoryView.vue'
 import LogWindow from '@/components/LogWindow.vue'
 import SettingsDialog from '@/components/SettingsDialog.vue'
-import { useHostStore } from '@/stores/host'
+import { useHostStore, configErrorText, sameTarget } from '@/stores/host'
 import { useImageStore } from '@/stores/image'
 import { useTaskStore } from '@/stores/task'
 import { useToast } from '@/components/ui/toast'
@@ -46,13 +46,23 @@ const selected = computed(() => images.selectedImages)
 const size = computed(() => selected.value.reduce((n, i) => n + (i.size ?? 0), 0))
 const validPath = computed(() => options.value.stream || options.value.remotePath.startsWith('/'))
 const reviewing = ref(false)
+const lastDestination = shallowRef<models.Host>()
+const previous = computed(() => {
+  const host = hosts.currentHost
+  const last = lastDestination.value
+  if (!host || !last || sameTarget(host, last) || tasks.isRunning) return
+  const selection = new Set(selected.value.map(image => image.fullName))
+  if (tasks.taskStatus?.tasks.some(task =>
+    (task.status === 'failed' || task.status === 'cancelled') &&
+    selection.has(task.imageName + ':' + task.imageTag))) return last
+})
 const tooMany = computed(() => selected.value.length > maxBatchImages)
 const canStart = computed(() => !!hosts.currentHost && selected.value.length > 0 && !tooMany.value && validPath.value && !locked.value)
 watch(() => hosts.currentHost, () => { reviewing.value = false })
 
 function requestStart() {
   if (!canStart.value) return
-  if (images.hiddenSelected || !options.value.skipExisting) reviewing.value = true
+  if (images.hiddenSelected || !options.value.skipExisting || previous.value) reviewing.value = true
   else void run('start')
 }
 watch(() => hosts.currentHost, () => { options.value.useSudo = false }, {flush:'sync'})
@@ -73,7 +83,9 @@ async function run(action: 'start'|'pause'|'stop') {
   try {
     if (action === 'start') {
       const batch = selected.value.map(i => new models.ImageInfo({ name:i.name, tag:i.tag, size:i.size ?? 0 }))
-      await tasks.startTransfer(hosts.currentHostId, batch, options.value, hosts.currentHost?.name)
+      const host = hosts.currentHost!
+      await tasks.startTransfer(host.id, batch, options.value, host.name)
+      lastDestination.value = host
       tab.value = 'tasks'
     } else if (action === 'stop') {
       stopping.value = true
@@ -84,12 +96,25 @@ async function run(action: 'start'|'pause'|'stop') {
     }
   } catch (e) {
     stopping.value = false
-    toast({ title:t('work.error'), description:String(e), variant:'destructive' })
+    toast({ title:t('work.error'), description:configErrorText(e, t), variant:'destructive' })
   } finally { pending.value = false }
 }
-function retry() {
-  if (!tasks.taskStatus) return
-  images.selectUnfinished(tasks.taskStatus.tasks)
+async function retry() {
+  const batch = tasks.taskStatus
+  if (!batch || locked.value) return
+  const expected = batch.failedImages + (batch.cancelledImages ?? 0)
+  // The completion event can arrive without a full final snapshot.
+  if (!images.selectUnfinished(batch.tasks, expected)) {
+    pending.value = true
+    try { await tasks.refreshStatus() }
+    catch { /* A partial retry must not replace the current selection. */ }
+    finally { pending.value = false }
+    const latest = tasks.taskStatus
+    if (latest?.id !== batch.id || latest.isRunning || !images.selectUnfinished(latest.tasks, expected)) {
+      toast({title:t('work.resultsMissing'), variant:'destructive'})
+      return
+    }
+  }
   tab.value = 'images'
 }
 
@@ -165,7 +190,7 @@ function language() {
         <button class="action primary" :disabled="!canStart" @click="requestStart">{{ t('images.startTransfer') }}<ArrowRight /></button>
       </template>
     </footer>
-    <TransferReview v-if="reviewing && hosts.currentHost && canStart" :host="hosts.currentHost" :options="options"
+    <TransferReview v-if="reviewing && hosts.currentHost && canStart" :host="hosts.currentHost" :options="options" :previous="previous"
       @cancel="reviewing=false" @confirm="run('start')" />
     <LogWindow v-model:visible="logs" />
     <SettingsDialog v-model:open="settings" />

@@ -14,7 +14,15 @@ export function isStaleConfig(error: unknown) {
   return String(error).includes('config.yaml changed outside CrateHop. Reload in Settings before continuing.')
 }
 
-function sameTarget(a: models.Host, b: models.Host) {
+export function configErrorText(error: unknown, t: (key: string) => string) {
+  const message = String(error)
+  if (isStaleConfig(message)) return t('hosts.stale')
+  if (message.includes('Another CrateHop operation is using the configuration.')) return t('hosts.busy')
+  if (message.includes('Cannot lock config.yaml.')) return t('hosts.permissions')
+  return message
+}
+
+export function sameTarget(a: models.Host, b: models.Host) {
   return a.id === b.id && a.host === b.host && a.port === b.port && a.user === b.user &&
     a.authMethod === b.authMethod && (a.keyPath ?? '') === (b.keyPath ?? '') && a.hostKeyFingerprint === b.hostKeyFingerprint
 }

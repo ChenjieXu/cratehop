@@ -3,7 +3,7 @@ import { it, expect, vi } from 'vitest'
 import { ref } from 'vue'
 import { models } from '../../../wailsjs/go/models'
 import { TestConnection, GetHosts, ProbeEndpoint, UpdateHost, DeleteHost, AddHost } from '../../../wailsjs/go/main/App'
-import { useHostStore, useEndpointProbe, fingerprintPattern, isStaleConfig } from '../host'
+import { useHostStore, useEndpointProbe, fingerprintPattern, isStaleConfig, configErrorText } from '../host'
 
 vi.mock('../../../wailsjs/go/main/App', () => ({
   TestConnection: vi.fn(), GetHosts: vi.fn(), ProbeEndpoint: vi.fn(),
@@ -223,4 +223,11 @@ it('retains an explicitly edited target when the native response omits an empty 
   await hosts.fetchHosts()
   await hosts.updateHost(edit)
   expect(hosts.currentHost?.host).toBe('new.test')
+})
+
+it('localizes config lock errors without treating every error as a stale snapshot', () => {
+  const t = (key:string) => key
+  expect(configErrorText('Another CrateHop operation is using the configuration. Try again shortly.', t)).toBe('hosts.busy')
+  expect(configErrorText('Cannot lock config.yaml. Check the configuration directory permissions.', t)).toBe('hosts.permissions')
+  expect(configErrorText('timeout', t)).toBe('timeout')
 })

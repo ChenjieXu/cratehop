@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Box, X, CircleCheck, CircleDashed, CircleMinus, RefreshCw, FileSearch, ArrowRight } from 'lucide-vue-next'
+import { configErrorText } from '@/stores/host'
 import { useImageStore } from '@/stores/image'
 import { formatBytes } from '@/utils/format'
 import ListToolbar from './ListToolbar.vue'
@@ -31,7 +32,7 @@ watch(() => images.images.length, n => {
   </div>
   <div ref="inventory" class="inventory">
     <details v-if="images.remoteError" class="warning-msg">
-      <summary>{{ t('work.previewError') }}</summary>{{ images.remoteError }}
+      <summary>{{ t('work.previewError') }}</summary>{{ configErrorText(images.remoteError, t) }}
     </details>
     <table v-if="images.images.length">
       <thead><tr>
