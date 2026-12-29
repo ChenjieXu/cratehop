@@ -15,13 +15,54 @@ export interface ImageItem {
 
 export const useImageStore = defineStore('image', () => {
   const images = ref<ImageItem[]>([])
+  let remoteTags: Set<string> | undefined
+  const checkingRemote = ref(false)
 
   const selectedImages = computed(() => images.value.filter((i) => i.selected))
+
+  const query = ref('')
+  const filter = ref<'all' | 'selected' | 'local' | 'missing' | 'existing'>('all')
+  const filteredImages = computed(() => {
+    const text = query.value.trim().toLowerCase()
+    if (!text && filter.value === 'all') return images.value
+    return images.value.filter(img => {
+      if (text && !img.fullName.toLowerCase().includes(text)) return false
+      switch (filter.value) {
+        case 'selected': return img.selected
+        case 'local': return img.localExists
+        case 'missing': return img.remoteExists === false
+        case 'existing': return img.remoteExists === true
+        default: return true
+      }
+    })
+  })
+
+  const hiddenSelected = computed(() => {
+    if (filteredImages.value.length === images.value.length) return 0
+    const visible = filteredImages.value.reduce((n, image) => n + Number(image.selected), 0)
+    return selectedImages.value.length - visible
+  })
+
+  function clearHiddenSelection() {
+    const visible = new Set(filteredImages.value)
+    for (const item of selectedImages.value) {
+      if (!visible.has(item)) item.selected = false
+    }
+  }
+
+  function setFilteredSelection(selected: boolean) {
+    for (const item of filteredImages.value) item.selected = selected
+  }
+
+  function resetFilter() {
+    query.value = ''
+    filter.value = 'all'
+  }
 
   function addImage(name: string, tag: string, size?: number, localExists = false) {
     const fullName = `${name}:${tag}`
     if (images.value.some((i) => i.fullName === fullName)) return
-    images.value.push({ name, tag, fullName, size, localExists, selected: true })
+    images.value.push({ name, tag, fullName, size, localExists, selected:true, remoteExists:remoteTags?.has(fullName) })
   }
 
   function removeImage(index: number) {
@@ -54,7 +95,7 @@ export const useImageStore = defineStore('image', () => {
       const fullName = `${name}:${tag}`
       if (seen.has(fullName)) continue
       seen.add(fullName)
-      images.value.push({ name, tag, fullName, localExists: false, selected: true })
+      images.value.push({ name, tag, fullName, localExists: false, selected: true, remoteExists:remoteTags?.has(fullName) })
     }
   }
 
@@ -87,12 +128,13 @@ export const useImageStore = defineStore('image', () => {
       inventory.delete(item.fullName)
     }
     for (const [fullName, row] of inventory) {
-      images.value.push({ fullName, name:row.name, tag:row.tag, size:row.size, localExists:true, selected:false })
+      images.value.push({ fullName, name:row.name, tag:row.tag, size:row.size, localExists:true, selected:false, remoteExists:remoteTags?.has(fullName) })
     }
   }
 
   const remoteError = ref('')
   function selectUnfinished(tasks: {status:string, imageName:string, imageTag:string}[]) {
+    resetFilter()
     const index = new Map(images.value.map(item => [item.fullName, item]))
     deselectAll()
     for (const task of tasks) {
@@ -103,7 +145,7 @@ export const useImageStore = defineStore('image', () => {
       const item = index.get(fullName)
       if (item) item.selected = true
       else {
-        const added = { name, tag, fullName, localExists:false, selected:true }
+        const added = { name, tag, fullName, localExists:false, selected:true, remoteExists:remoteTags?.has(fullName) }
         images.value.push(added)
         index.set(fullName, added)
       }
@@ -114,21 +156,32 @@ export const useImageStore = defineStore('image', () => {
 
   async function checkRemoteStatus(hostId: string, allowSudo = false) {
     remoteError.value = ''
+    remoteTags = undefined
+    checkingRemote.value = !!hostId && images.value.length > 0
     const request = ++remoteRequest
     for (const img of images.value) img.remoteExists = undefined
     if (!hostId || images.value.length === 0) return
     try {
       const remote = await ListRemoteTags(hostId, allowSudo)
       if (request !== remoteRequest) return
-      const names = new Set(remote ?? [])
-      for (const img of images.value) img.remoteExists = names.has(img.fullName)
+      remoteTags = new Set(remote ?? [])
+      for (const img of images.value) img.remoteExists = remoteTags.has(img.fullName)
     } catch (e) {
       if (request === remoteRequest) remoteError.value = String(e)
+    } finally {
+      if (request === remoteRequest) checkingRemote.value = false
     }
   }
 
   return {
     images,
+    query,
+    filter,
+    filteredImages,
+    hiddenSelected,
+    clearHiddenSelection,
+    resetFilter,
+    setFilteredSelection,
     selectedImages,
     addImage,
     removeImage,
@@ -143,5 +196,6 @@ export const useImageStore = defineStore('image', () => {
     selectUnfinished,
     checkRemoteStatus,
     remoteError,
+    checkingRemote,
   }
 })

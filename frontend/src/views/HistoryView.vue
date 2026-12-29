@@ -1,51 +1,49 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
-import Badge from '@/components/ui/Badge.vue'
-import { useTaskStore, type HistoryRecord } from '@/stores/task'
+import { History, Server, Clock3 } from 'lucide-vue-next'
+import { useTaskStore } from '@/stores/task'
 
 const { t } = useI18n()
-const taskStore = useTaskStore()
-
-function badgeVariant(status: HistoryRecord['status']): 'success' | 'warning' | 'destructive' {
-  if (status === 'success') return 'success'
-  if (status === 'partial' || status === 'cancelled') return 'warning'
-  return 'destructive'
-}
+const store = useTaskStore()
 </script>
 
 <template>
-  <div class="space-y-2">
-    <div
-      v-for="item in taskStore.history"
-      :key="item.id"
-      class="hist-item"
-    >
-      <div class="flex justify-between items-center">
-        <span class="font-mono text-xs"><b v-if="item.host">{{ item.host }} · </b>{{ item.time }}</span>
-        <Badge :variant="badgeVariant(item.status)" class="text-[10px]">{{ t('history.' + item.status) }}</Badge>
-      </div>
-      <div class="text-[11px] text-muted-foreground mt-1">
-        {{ item.total }} {{ t('history.images') }} · {{ item.duration }}
-        <span v-if="item.completed" class="text-success"> · {{ item.completed }} ✓</span>
-        <span v-if="item.failed" class="text-destructive"> · {{ item.failed }} ✗</span>
-        <span v-if="item.skipped" class="text-muted-foreground"> · {{ item.skipped }} {{ t('progress.skipped') }}</span>
-        <span v-if="item.cancelled"> · {{ item.cancelled }} {{ t('progress.cancelled') }}</span>
-      </div>
-    </div>
-    <div v-if="taskStore.history.length === 0" class="text-center py-5 text-muted-foreground text-xs">
-      {{ t('history.noHistory') }}
-    </div>
-  </div>
+  <template v-if="store.history.length">
+    <p class="caption">{{ t('history.session') }}</p>
+    <ol>
+      <li v-for="item in store.history" :key="item.id">
+        <div class="headline">
+          <Server/><strong :title="item.host">{{ item.host || t('work.target') }}</strong>
+          <time>{{ item.time }}</time>
+          <span :class="item.status">{{ t('history.'+item.status) }}</span>
+        </div>
+        <div class="results">
+          <span>{{ t('progress.total') }} <b>{{ item.total }}</b></span>
+          <span class="success">{{ t('progress.completed') }} <b>{{ item.completed }}</b></span>
+          <span v-if="item.skipped">{{ t('progress.skipped') }} <b>{{ item.skipped }}</b></span>
+          <span v-if="item.failed" class="failed">{{ t('progress.failed') }} <b>{{ item.failed }}</b></span>
+          <span v-if="item.cancelled">{{ t('progress.cancelled') }} <b>{{ item.cancelled }}</b></span>
+          <span class="duration" :title="t('history.duration')"><Clock3/>{{ item.duration }}</span>
+        </div>
+      </li>
+    </ol>
+  </template>
+  <div v-else class="empty"><History class="mx-auto text-primary"/><p>{{ t('history.noHistory') }}</p></div>
 </template>
 
 <style scoped>
-.hist-item {
-  background: var(--color-card);
-  border: 1px solid var(--color-border);
-  border-radius: 8px;
-  padding: 12px 16px;
-}
-.hist-item:hover {
-  border-color: var(--color-muted-foreground);
-}
+.caption,ol {color:var(--color-muted-foreground);font-size:12px;font-variant-numeric:tabular-nums}
+.caption {margin-top:-10px}
+ol {background:var(--color-background);border-radius:11px;border:1px solid var(--color-border)}
+li {padding:16px 18px}
+li+li {border-top:1px solid var(--color-border)}
+.headline,.results,.duration {display:flex;gap:10px;align-items:center;white-space:nowrap}
+.headline strong {overflow:hidden;text-overflow:ellipsis;color:var(--color-foreground);font-size:14px}
+.headline span {margin-left:auto;padding:2px 9px;border-radius:6px;background:color-mix(in srgb,currentColor 8%,transparent);font-weight:560}
+.results {gap:14px;margin:9px 0 0 27px;flex-wrap:wrap}
+.duration {margin-left:auto;gap:5px}
+.duration svg {width:14px}
+.success {color:var(--color-success)}
+.failed,.partial {color:#b83843}
+.dark .failed,.dark .partial {color:#ff9da5}
 </style>

@@ -1,139 +1,82 @@
-<template>
-  <div class="min-w-0">
-    <template v-if="taskStore.taskStatus">
-      <!-- Progress Header -->
-      <div class="flex items-center justify-between mb-2">
-        <div class="flex gap-3 text-xs text-muted-foreground">
-          <span>{{ t('progress.total') }}: <b class="font-semibold">{{ taskStore.taskStatus.totalImages }}</b></span>
-          <span>{{ t('progress.done') }}: <b class="font-semibold text-success">{{ taskStore.taskStatus.completedImages }}</b></span>
-          <span>{{ t('progress.failed') }}: <b class="font-semibold text-destructive">{{ taskStore.taskStatus.failedImages }}</b></span>
-          <span>{{ t('progress.skipped') }}: <b>{{ taskStore.taskStatus.skippedImages }}</b></span>
-          <span v-if="taskStore.taskStatus.cancelledImages">{{ t('progress.cancelled') }} <b>{{ taskStore.taskStatus.cancelledImages }}</b></span>
-          <span>{{ Math.floor(taskStore.overallProgress) }}%</span>
-        </div>
-      </div>
-      <!-- Overall Progress Bar -->
-      <div class="mb-5">
-        <Progress :value="taskStore.taskStatus?.overallProgress ?? 0" class="h-[3px]" />
-      </div>
-
-      <!-- Per-Image Task List -->
-      <div class="flex flex-col gap-3">
-        <Card v-for="task in taskStore.taskStatus.tasks" :key="task.id">
-          <CardContent class="p-3.5">
-            <!-- Header -->
-            <div class="flex items-center justify-between mb-2.5">
-              <span class="font-medium text-sm text-foreground truncate mr-2">{{ task.imageName }}:{{ task.imageTag }}</span>
-              <Badge :variant="statusBadgeVariant(task.status)">{{ t('progress.' + task.status) }}</Badge>
-            </div>
-
-            <!-- Step Indicators -->
-            <div class="flex gap-5 mb-2.5">
-              <div v-for="(step, index) in stepDefinitions" :key="step" class="flex items-center gap-1.5">
-                <span
-                  class="w-2.5 h-2.5 rounded-full inline-block transition-colors duration-300"
-                  :class="[stepDotClass(task, index), { 'animate-pulse-dot': isStepActive(task, index) }]"
-                />
-                <span class="text-xs text-muted-foreground">{{ t('progress.' + step) }}</span>
-              </div>
-            </div>
-
-            <!-- Current Step Progress -->
-            <div v-if="isTaskInProgress(task)" class="mb-1.5">
-              <Progress
-                :value="task.progress"
-                class="h-2.5"
-              />
-            </div>
-
-            <!-- Speed Display -->
-            <div v-if="task.speed > 0 && task.status === 'transferring'" class="text-xs text-muted-foreground flex items-center gap-1 mb-1">
-              <span class="inline-block w-1.5 h-1.5 rounded-full bg-blue-500 animate-pulse" />
-              {{ formatSpeed(task.speed) }}
-            </div>
-
-            <!-- Error Message -->
-            <div v-if="task.status === 'failed' && task.error" class="text-xs text-red-500 mt-1.5 break-words bg-red-500/10 rounded px-2 py-1">
-              {{ task.error }}
-            </div>
-          </CardContent>
-        </Card>
-      </div>
-    </template>
-
-    <!-- Empty State -->
-    <div v-else class="py-10 text-center text-muted-foreground">
-      {{ t('progress.noTask') }}
-    </div>
-  </div>
-</template>
-
 <script setup lang="ts">
+import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { models } from '../../wailsjs/go/models'
-import { useTaskStore } from '../stores/task'
-import { formatSpeed } from '../utils/format'
-import Card from '@/components/ui/Card.vue'
-import CardContent from '@/components/ui/CardContent.vue'
-import Badge from '@/components/ui/Badge.vue'
-import Progress from '@/components/ui/Progress.vue'
+import { Activity, Gauge, Server } from 'lucide-vue-next'
+import { useTaskStore } from '@/stores/task'
+import { formatSpeed } from '@/utils/format'
+import ListToolbar from './ListToolbar.vue'
+import TransferRow from './TransferRow.vue'
 
 const { t } = useI18n()
-const taskStore = useTaskStore()
-
-const stepDefinitions = ['pull', 'save', 'transfer', 'load']
-
-function statusBadgeVariant(status: string): 'default' | 'success' | 'warning' | 'destructive' | 'secondary' | 'outline' {
-  switch (status) {
-    case 'completed':
-      return 'success'
-    case 'failed':
-      return 'destructive'
-    case 'pulling':
-    case 'saving':
-    case 'transferring':
-    case 'loading':
-      return 'warning'
-    case 'pending':
-    case 'skipped':
-    case 'cancelled':
-      return 'secondary'
-    default:
-      return 'secondary'
-  }
+const store = useTaskStore()
+const batch = computed(() => store.taskStatus)
+const query = ref('')
+const filter = ref('all')
+const page = ref(1)
+const pageSize = 50
+const filtered = computed(() => {
+  const text = query.value.trim().toLowerCase()
+  const tasks = batch.value?.tasks ?? []
+  if (!text && filter.value === 'all') return tasks
+  return tasks.filter(task => {
+    if (text && !(task.imageName + ':' + task.imageTag).toLowerCase().includes(text)) return false
+    if (filter.value === 'active') return ['pulling','saving','transferring','loading'].includes(task.status)
+    if (filter.value === 'unfinished') return task.status === 'failed' || task.status === 'cancelled'
+    return filter.value === 'all' || task.status === filter.value
+  })
+})
+const rows = computed(() => filtered.value.slice((page.value - 1) * pageSize, page.value * pageSize))
+function reset() {
+  page.value = 1
+  query.value = ''
+  filter.value = 'all'
 }
-
-function getStepStatus(task: models.ImageTask, index: number): string {
-  if (task.steps && task.steps[index]) {
-    return task.steps[index].status
-  }
-  return 'pending'
-}
-
-function stepDotClass(task: models.ImageTask, index: number): string {
-  const status = getStepStatus(task, index)
-  switch (status) {
-    case 'completed':
-      return 'bg-green-500'
-    case 'failed':
-      return 'bg-red-500'
-    case 'pulling':
-    case 'saving':
-    case 'transferring':
-    case 'loading':
-      return 'bg-blue-500'
-    default:
-      return 'bg-muted-foreground/30'
-  }
-}
-
-function isStepActive(task: models.ImageTask, index: number): boolean {
-  if (!isTaskInProgress(task)) return false
-  const status = getStepStatus(task, index)
-  return ['pulling', 'saving', 'transferring', 'loading'].includes(status)
-}
-
-function isTaskInProgress(task: models.ImageTask): boolean {
-  return ['pulling', 'saving', 'transferring', 'loading'].includes(task.status)
-}
+watch(() => batch.value?.id, reset)
 </script>
+
+<template>
+  <template v-if="batch">
+    <div class="summary">
+      <div class="line">
+        <span v-if="store.target" class="destination"><Server/><strong>{{ store.target }}</strong></span>
+        <span>{{ t('progress.processed') }} <b>{{ store.settled }} / {{ batch.totalImages }}</b></span>
+        <span v-if="batch.isRunning && store.totalSpeed>0" class="speed"><Gauge/>{{ formatSpeed(store.totalSpeed) }}</span>
+      </div>
+      <progress v-if="store.stream" :value="store.settled" :max="batch.totalImages" :aria-label="t('progress.processed')"/>
+      <progress v-else :value="batch.overallProgress" max="100" :aria-label="t('progress.title')"/>
+      <div class="counts">
+        <span class="yes">{{ t('progress.completed') }} <b>{{ batch.completedImages }}</b></span>
+        <span>{{ t('progress.skipped') }} <b>{{ batch.skippedImages }}</b></span>
+        <span :class="{failure:batch.failedImages}">{{ t('progress.failed') }} <b>{{ batch.failedImages }}</b></span>
+        <span>{{ t('progress.cancelled') }} <b>{{ batch.cancelledImages || 0 }}</b></span>
+      </div>
+    </div>
+    <ListToolbar v-model:query="query" v-model:filter="filter" v-model:page="page" :count="filtered.length"
+      :page-size="pageSize" :filters="['all','active','pending','unfinished','completed','skipped']"/>
+    <div v-if="rows.length" class="jobs">
+      <TransferRow v-for="task in rows" :key="task.id" :task="task" :stream="store.stream"/>
+    </div>
+    <div v-else class="empty">
+      <p>{{ t('filters.none') }}</p>
+      <button class="action mx-auto" @click="reset">{{ t('filters.reset') }}</button>
+    </div>
+  </template>
+  <div v-else class="empty"><Activity class="mx-auto text-primary"/><p>{{ t('progress.noTask') }}</p></div>
+</template>
+
+<style scoped>
+.summary,.jobs {border:1px solid var(--color-border);border-radius:11px;background:var(--color-background);box-shadow:var(--shadow)}
+.summary {padding:16px 18px;font-variant-numeric:tabular-nums}
+.line,.line span,.counts {display:flex;align-items:center;gap:16px}
+.line span {gap:7px;white-space:nowrap}
+.destination {max-width:45%;color:var(--color-primary)}
+.destination strong {overflow:hidden;text-overflow:ellipsis}
+.line b {font-size:16px}
+progress {display:block;width:100%;height:5px;margin-top:12px;border:none;border-radius:5px;overflow:hidden;appearance:none;background:var(--color-border);accent-color:var(--color-primary)}
+progress::-webkit-progress-bar {background:var(--color-border)}
+progress::-webkit-progress-value {background:var(--color-primary)}
+.speed {margin-left:auto;color:var(--color-primary);font-weight:600}
+.counts {color:var(--color-muted-foreground);margin-top:10px;flex-wrap:wrap;font-size:12px}
+.counts b {margin-left:4px}
+.failure {color:var(--color-destructive)}
+</style>

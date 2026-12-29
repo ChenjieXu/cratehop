@@ -35,18 +35,20 @@ const paused = ref(false)
 const stopping = ref(false)
 const locked = computed(() => pending.value || tasks.isRunning)
 const options = ref(new models.TransferOptions({
-  compress:false, compressFormat:'gzip', stream:false, concurrency:3,
+  compress:false, compressFormat:'gzip', stream:false, resume:false, concurrency:3,
   skipExisting:true, cleanupAfterLoad:true, remotePath:'/tmp', useSudo:false,
 }))
 const selected = computed(() => images.selectedImages)
 const size = computed(() => selected.value.reduce((n, i) => n + (i.size ?? 0), 0))
 const validPath = computed(() => options.value.stream || options.value.remotePath.startsWith('/'))
 const canStart = computed(() => hosts.currentHost && selected.value.length && validPath.value && !locked.value)
-watch(() => hosts.currentHostId, () => { options.value.useSudo = false })
-watch([() => hosts.currentHost, () => images.images, () => images.images.length,
-  () => options.value.useSudo, () => tasks.history[0]?.id], () => {
-    void images.checkRemoteStatus(hosts.currentHostId, options.value.useSudo)
-  }, { immediate: true })
+watch(() => hosts.currentHost, () => { options.value.useSudo = false }, {flush:'sync'})
+function refreshRemote() {
+  void images.checkRemoteStatus(hosts.currentHostId, options.value.useSudo)
+}
+// Adding or removing individual rows only changes membership in this snapshot.
+watch([() => hosts.currentHost, () => images.images.length > 0,
+  () => options.value.useSudo, () => tasks.history[0]?.id], refreshRemote, { immediate:true })
 watch(() => tasks.isRunning, running => {
   if (!running) { paused.value = false; stopping.value = false }
 })
@@ -113,7 +115,7 @@ function language() {
     <main>
       <section v-show="tab==='images'" class="queue">
         <ImageInput />
-        <ImageTable />
+        <ImageTable :can-refresh="!!hosts.currentHost && !locked" @refresh="refreshRemote" />
       </section>
       <section v-if="tab==='tasks'" class="scrollview">
         <div class="queue-head">
@@ -131,7 +133,8 @@ function language() {
       <template v-if="tasks.isRunning">
         <button class="runstate" @click="tab='tasks'"><Activity />
           {{ stopping ? t('work.stopping') : paused ? t('work.paused') : t('progress.title') }}
-          <strong>{{ Math.floor(tasks.overallProgress) }}%</strong>
+          <strong v-if="tasks.stream">{{ tasks.settled }} / {{ tasks.taskStatus?.totalImages }}</strong>
+          <strong v-else>{{ Math.floor(tasks.overallProgress) }}%</strong>
         </button>
         <button class="action" :disabled="pending || stopping" @click="run('pause')">
           <Play v-if="paused" /><Pause v-else />{{ t(paused ? 'work.resume' : 'work.pause') }}

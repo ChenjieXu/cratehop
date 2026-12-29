@@ -5,10 +5,13 @@ import type { models } from '../../wailsjs/go/models'
 import Switch from './ui/Switch.vue'
 const o = defineModel<models.TransferOptions>({ required:true })
 const { t } = useI18n()
-const flags = ['skipExisting','compress','cleanupAfterLoad','useSudo'] as const
+const flags = ['skipExisting','compress','cleanupAfterLoad','useSudo','resume'] as const
 function mode(stream:boolean) {
   o.value.stream = stream
-  if (stream) o.value.useSudo = false
+  if (stream) {
+    o.value.useSudo = false
+    o.value.resume = false
+  }
 }
 </script>
 <template>
@@ -33,4 +36,5 @@ function mode(stream:boolean) {
       <Switch v-model:checked="o[key]" />
     </label>
   </template>
+  <p v-if="!o.stream && o.resume" class="note">{{ t('work.resumeHint') }}</p>
 </template>

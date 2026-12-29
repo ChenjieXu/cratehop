@@ -17,7 +17,10 @@ async function load(reload=false) {
   busy.value = true
   error.value = ''
   try {
-    if (reload) { await LoadConfig(); await hosts.fetchHosts() }
+    if (reload) {
+      try { await LoadConfig() }
+      finally { await hosts.fetchHosts() }
+    }
     const settings = await GetSettings()
     timeout.value = settings.timeout
     level.value = settings.level.toUpperCase()
@@ -37,10 +40,11 @@ async function save() {
     <form class="host-form" @submit.prevent="save">
       <label>{{ t('work.timeout') }}<input type="number" v-model.number="timeout" required min="1" max="300" /></label>
       <label>{{ t('work.level') }}<select v-model="level"><option v-for="v in ['DEBUG','INFO','WARN','ERROR']" :key="v">{{ v }}</option></select></label>
-      <p v-if="error" class="wide text-destructive">{{ error }}</p>
+      <p v-if="hosts.loadFailed" role="alert" class="wide text-destructive">{{ t('hosts.loadFailed') }}</p>
+      <p v-else-if="error" class="wide text-destructive">{{ error }}</p>
       <div class="wide flex justify-end gap-2 mt-3">
         <button type="button" class="action" :disabled="busy" @click="load(true)">{{ t('work.reload') }}</button>
-        <button class="action primary" :disabled="busy">{{ t('work.save') }}</button>
+        <button class="action primary" :disabled="busy || hosts.loadFailed">{{ t('work.save') }}</button>
       </div>
     </form>
   </Dialog>
