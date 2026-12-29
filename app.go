@@ -32,39 +32,20 @@ type App struct {
 
 // NewApp creates a new App instance.
 func NewApp() *App {
-	return &App{}
+	// Both startup and manual reload must retain the same write guard.
+	a := &App{cfg: config.DefaultConfig(), log: logger.NewLogger(logger.INFO)}
+	a.hostSvc = service.NewHostService(a.cfg, a.log)
+	if err := a.hostSvc.LoadConfig(); err != nil {
+		a.log.Warn("%v", err)
+	} else if a.cfg.Logging.MaxEntries > 0 {
+		a.log.SetMaxEntries(a.cfg.Logging.MaxEntries)
+	}
+	return a
 }
 
 // startup is called when the Wails app starts.
 func (a *App) startup(ctx context.Context) {
 	a.ctx = ctx
-
-	// Load configuration if not already set
-	if a.cfg == nil {
-		cfg, err := config.Load()
-		if err != nil {
-			fmt.Printf("Failed to load config: %v, using defaults\n", err)
-			cfg = config.DefaultConfig()
-		}
-		a.cfg = cfg
-	}
-
-	// Initialize logger
-	logLevel := logger.INFO
-	switch strings.ToUpper(a.cfg.Logging.Level) {
-	case "DEBUG":
-		logLevel = logger.DEBUG
-	case "WARN":
-		logLevel = logger.WARN
-	case "ERROR":
-		logLevel = logger.ERROR
-	}
-	a.log = logger.NewLogger(logLevel)
-
-	// Apply configured max entries
-	if a.cfg.Logging.MaxEntries > 0 {
-		a.log.SetMaxEntries(a.cfg.Logging.MaxEntries)
-	}
 
 	if a.cfg.Logging.FilePath != "" {
 		if err := a.log.SetOutput(a.cfg.Logging.FilePath); err != nil {
@@ -97,8 +78,6 @@ func (a *App) startup(ctx context.Context) {
 	}
 
 	// Wire services
-
-	a.hostSvc = service.NewHostService(a.cfg, a.log)
 	a.sshSvc = service.NewSSHService(a.hostSvc, a.log)
 	a.transferSvc = service.NewTransferService(a.transferMgr, a.sshSvc)
 
@@ -134,6 +113,9 @@ func (a *App) GetLocalImages() ([]models.ImageInfo, error) {
 
 func (a *App) TestConnection(hostID string) (string, error) { return a.sshSvc.TestConnection(hostID) }
 func (a *App) ProbeHostKey(hostID string) (string, error)   { return a.sshSvc.ProbeHostKey(hostID) }
+func (a *App) ProbeEndpoint(host string, port int) (string, error) {
+	return a.sshSvc.ProbeEndpoint(host, port)
+}
 func (a *App) ListRemoteTags(hostID string, allowSudo bool) ([]string, error) {
 	return a.sshSvc.ListRemoteTags(hostID, allowSudo)
 }
@@ -158,10 +140,24 @@ func (a *App) GetTaskStatus() *models.TaskStatus { return a.transferSvc.GetTaskS
 
 // --- Host management (delegated to HostService) ---
 
-func (a *App) GetHosts() []models.Host                       { return a.hostSvc.GetHosts() }
-func (a *App) AddHost(host models.Host) (models.Host, error) { return a.hostSvc.AddHost(host) }
-func (a *App) UpdateHost(host models.Host) error             { return a.hostSvc.UpdateHost(host) }
-func (a *App) DeleteHost(hostID string) error                { return a.hostSvc.DeleteHost(hostID) }
+func (a *App) GetHosts() ([]models.Host, error) { return a.hostSvc.HostSnapshot() }
+func (a *App) AddHost(host models.Host) (models.Host, error) {
+	if err := service.ValidateHostForm(host, true); err != nil {
+		return models.Host{}, err
+	}
+	saved, err := a.hostSvc.AddHost(host)
+	if err != nil {
+		return models.Host{}, err
+	}
+	return saved, nil
+}
+func (a *App) UpdateHost(host models.Host) error {
+	if err := service.ValidateHostForm(host, false); err != nil {
+		return err
+	}
+	return a.hostSvc.UpdateHost(host)
+}
+func (a *App) DeleteHost(hostID string) error { return a.hostSvc.DeleteHost(hostID) }
 
 // --- Config operations (app-level state) ---
 

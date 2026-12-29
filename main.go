@@ -3,7 +3,6 @@ package main
 import (
 	"embed"
 
-	"github.com/chenjiexu/cratehop/config"
 	"github.com/wailsapp/wails/v2"
 	"github.com/wailsapp/wails/v2/pkg/options"
 	"github.com/wailsapp/wails/v2/pkg/options/assetserver"
@@ -15,13 +14,7 @@ var assets embed.FS
 func main() {
 	app := NewApp()
 
-	// Load config for window dimensions
-	cfg, err := config.Load()
-	if err != nil {
-		cfg = config.DefaultConfig()
-	}
-	app.cfg = cfg
-
+	cfg := app.cfg
 	width := cfg.Window.Width
 	if width <= 0 {
 		width = 1024
@@ -31,7 +24,7 @@ func main() {
 		height = 768
 	}
 
-	err = wails.Run(&options.App{
+	err := wails.Run(&options.App{
 		Title:    "CrateHop",
 		Width:    width,
 		Height:   height,

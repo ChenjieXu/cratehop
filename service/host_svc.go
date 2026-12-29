@@ -1,8 +1,10 @@
 package service
 
 import (
+	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"sync"
 
 	"github.com/chenjiexu/cratehop/config"
@@ -13,9 +15,10 @@ import (
 
 // HostService manages host CRUD operations.
 type HostService struct {
-	mu  sync.RWMutex
-	cfg *config.Config
-	log *logger.Logger
+	mu      sync.RWMutex
+	cfg     *config.Config
+	log     *logger.Logger
+	loadErr error // protected by mu; blocks writes before any keyring operation
 }
 
 // NewHostService creates a new HostService.
@@ -28,9 +31,18 @@ func NewHostService(cfg *config.Config, log *logger.Logger) *HostService {
 
 // GetHosts returns all configured hosts.
 func (s *HostService) GetHosts() []models.Host {
+	hosts, _ := s.HostSnapshot()
+	return hosts
+}
+
+// HostSnapshot never presents fallback defaults as a successfully loaded list.
+func (s *HostService) HostSnapshot() ([]models.Host, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return append([]models.Host{}, s.cfg.Hosts...)
+	if s.loadErr != nil {
+		return nil, s.loadErr
+	}
+	return append([]models.Host{}, s.cfg.Hosts...), nil
 }
 
 // Publish a new host list only after the replacement config is durable.
@@ -56,6 +68,9 @@ func (s *HostService) UpdateHost(host models.Host) error { return s.put(host, fa
 func (s *HostService) put(host models.Host, add bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.loadErr != nil {
+		return s.loadErr
+	}
 	hosts := slices.Clone(s.cfg.Hosts)
 	idx := slices.IndexFunc(hosts, func(h models.Host) bool { return h.ID == host.ID })
 	if add {
@@ -121,6 +136,9 @@ func (s *HostService) removeSecret(id string) {
 func (s *HostService) DeleteHost(id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.loadErr != nil {
+		return s.loadErr
+	}
 	hosts := slices.Clone(s.cfg.Hosts)
 	for i, h := range hosts {
 		if h.ID == id {
@@ -139,10 +157,13 @@ func (s *HostService) LoadConfig() error {
 	defer s.mu.Unlock()
 	cfg, err := config.Load()
 	if err != nil {
-		return err
+		// YAML parse errors may contain values from the file.
+		s.loadErr = errors.New("Cannot load config.yaml. Changes are disabled until you fix the file and reload.")
+		return s.loadErr
 	}
+	s.loadErr = nil
 	*s.cfg = *cfg
-	if level, ok := logLevels[cfg.Logging.Level]; ok && s.log != nil {
+	if level, ok := logLevels[strings.ToUpper(cfg.Logging.Level)]; ok && s.log != nil {
 		s.log.SetLevel(level)
 	}
 	return nil
@@ -171,6 +192,9 @@ func (s *HostService) UpdateSettings(timeout int, level string) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.loadErr != nil {
+		return s.loadErr
+	}
 	next := *s.cfg
 	next.SSH.TimeoutSeconds = timeout
 	next.Logging.Level = level

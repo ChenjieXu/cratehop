@@ -1,6 +1,7 @@
 package service
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"time"
@@ -40,6 +41,9 @@ func (s *SSHService) SSHTimeout() time.Duration {
 func (s *SSHService) resolveHost(hostID string) (*models.Host, error) {
 	s.hosts.mu.RLock()
 	defer s.hosts.mu.RUnlock()
+	if s.hosts.loadErr != nil {
+		return nil, s.hosts.loadErr
+	}
 	for _, host := range s.hosts.cfg.Hosts {
 		if host.ID != hostID {
 			continue
@@ -67,51 +71,55 @@ func (s *SSHService) remoteDockerCmd() string {
 	return "docker"
 }
 
-// newSSHClient creates an SSH client for the given host.
-func (s *SSHService) newSSHClient(host *models.Host) (*sshclient.Client, error) {
-	sshCfg := sshclient.BuildConfig(*host, s.SSHTimeout())
-	return sshclient.NewClient(sshCfg, s.log)
+// Bound the entire interactive request, including opening session channels.
+// Transfers use their own context and are not subject to this deadline.
+func (s *SSHService) preview(hostID string, run func(*sshclient.Client, string) (string, error)) (string, error) {
+	host, err := s.resolveHost(hostID)
+	if err != nil {
+		return "", err
+	}
+	timeout := s.SSHTimeout()
+	if timeout <= 0 {
+		timeout = sshclient.DefaultSSHTimeout
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	client, err := sshclient.NewClientContext(ctx, sshclient.BuildConfig(*host, timeout), s.log)
+	if err != nil {
+		return "", err
+	}
+	defer client.Close()
+	stop := context.AfterFunc(ctx, func() { client.Close() })
+	defer stop()
+	output, err := run(client, host.Password)
+	if ctx.Err() != nil {
+		return "", fmt.Errorf("SSH preview timed out after %s: %w", timeout, ctx.Err())
+	}
+	if err != nil {
+		return "", err
+	}
+	return output, nil
 }
 
 // TestConnection checks Docker access without requesting elevated privileges.
 func (s *SSHService) TestConnection(hostID string) (string, error) {
-	host, err := s.resolveHost(hostID)
-	if err != nil {
-		return "", err
-	}
-
-	client, err := s.newSSHClient(host)
-	if err != nil {
-		return "", err
-	}
-	defer client.Close()
-
-	if err := client.TestConnection(); err != nil {
-		return "", err
-	}
-
-	if _, err := sshclient.RunDocker(client, s.remoteDockerCmd(), "info >/dev/null", "", false); err != nil {
-		return "", fmt.Errorf("SSH OK, Docker unavailable: %w", err)
-	}
-	return "SSH OK, Docker OK", nil
+	return s.preview(hostID, func(client *sshclient.Client, _ string) (string, error) {
+		if err := client.TestConnection(); err != nil {
+			return "", err
+		}
+		if _, err := sshclient.RunDocker(client, s.remoteDockerCmd(), "info >/dev/null", "", false); err != nil {
+			return "", fmt.Errorf("SSH OK, Docker unavailable: %w", err)
+		}
+		return "SSH OK, Docker OK", nil
+	})
 }
 
 // ListRemoteTags avoids transferring image metadata for a presence check.
 func (s *SSHService) ListRemoteTags(hostID string, allowSudo bool) ([]string, error) {
-	host, err := s.resolveHost(hostID)
-	if err != nil {
-		return nil, err
-	}
-	client, err := s.newSSHClient(host)
-	if err != nil {
-		return nil, err
-	}
-	defer client.Close()
-	output, err := sshclient.RunDocker(client, s.remoteDockerCmd(), "images --format '{{.Repository}}:{{.Tag}}'", host.Password, allowSudo)
-	if err != nil {
-		return nil, err
-	}
-	return strings.Fields(output), nil
+	output, err := s.preview(hostID, func(client *sshclient.Client, password string) (string, error) {
+		return sshclient.RunDocker(client, s.remoteDockerCmd(), "images --format '{{.Repository}}:{{.Tag}}'", password, allowSudo)
+	})
+	return strings.Fields(output), err
 }
 
 // ProbeHostKey observes a key for manual comparison without accessing the keyring.
@@ -122,4 +130,13 @@ func (s *SSHService) ProbeHostKey(hostID string) (string, error) {
 		}
 	}
 	return "", fmt.Errorf("host %s not found", hostID)
+}
+
+// ProbeEndpoint inspects an unsaved host without loading credentials or
+// persisting the observed key. The caller must verify it independently.
+func (s *SSHService) ProbeEndpoint(host string, port int) (string, error) {
+	if err := validateEndpoint(host, port); err != nil {
+		return "", err
+	}
+	return sshclient.ProbeHostKey(host, port, s.SSHTimeout())
 }
