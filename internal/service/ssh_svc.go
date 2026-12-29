@@ -3,7 +3,6 @@ package service
 import (
 	"context"
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/chenjiexu/cratehop/internal/config"
@@ -73,10 +72,10 @@ func (s *SSHService) remoteDockerCmd() string {
 
 // Bound the entire interactive request, including opening session channels.
 // Transfers use their own context and are not subject to this deadline.
-func (s *SSHService) preview(hostID string, run func(*sshclient.Client, string) (string, error)) (string, error) {
+func (s *SSHService) preview(hostID string, run func(*sshclient.Client, string) error) error {
 	host, err := s.resolveHost(hostID)
 	if err != nil {
-		return "", err
+		return err
 	}
 	timeout := s.SSHTimeout()
 	if timeout <= 0 {
@@ -86,40 +85,47 @@ func (s *SSHService) preview(hostID string, run func(*sshclient.Client, string) 
 	defer cancel()
 	client, err := sshclient.NewClientContext(ctx, sshclient.BuildConfig(*host, timeout), s.log)
 	if err != nil {
-		return "", err
+		return err
 	}
 	defer client.Close()
 	stop := context.AfterFunc(ctx, func() { client.Close() })
 	defer stop()
-	output, err := run(client, host.Password)
+	err = run(client, host.Password)
 	if ctx.Err() != nil {
-		return "", fmt.Errorf("SSH preview timed out after %s: %w", timeout, ctx.Err())
+		return fmt.Errorf("SSH preview timed out after %s: %w", timeout, ctx.Err())
 	}
-	if err != nil {
-		return "", err
-	}
-	return output, nil
+	return err
 }
 
 // TestConnection checks Docker access without requesting elevated privileges.
 func (s *SSHService) TestConnection(hostID string) (string, error) {
-	return s.preview(hostID, func(client *sshclient.Client, _ string) (string, error) {
+	err := s.preview(hostID, func(client *sshclient.Client, _ string) error {
 		if err := client.TestConnection(); err != nil {
-			return "", err
+			return err
 		}
 		if _, err := sshclient.RunDocker(client, s.remoteDockerCmd(), "info >/dev/null", "", false); err != nil {
-			return "", fmt.Errorf("SSH OK, Docker unavailable: %w", err)
+			return fmt.Errorf("SSH OK, Docker unavailable: %w", err)
 		}
-		return "SSH OK, Docker OK", nil
+		return nil
 	})
+	if err != nil {
+		return "", err
+	}
+	return "SSH OK, Docker OK", nil
 }
 
 // ListRemoteTags avoids transferring image metadata for a presence check.
 func (s *SSHService) ListRemoteTags(hostID string, allowSudo bool) ([]string, error) {
-	output, err := s.preview(hostID, func(client *sshclient.Client, password string) (string, error) {
-		return sshclient.RunDocker(client, s.remoteDockerCmd(), "images --format '{{.Repository}}:{{.Tag}}'", password, allowSudo)
+	var tags []string
+	err := s.preview(hostID, func(client *sshclient.Client, password string) error {
+		var err error
+		tags, err = sshclient.ImageTags(client, s.remoteDockerCmd(), password, allowSudo)
+		return err
 	})
-	return strings.Fields(output), err
+	if err != nil {
+		return nil, err
+	}
+	return tags, nil
 }
 
 // ProbeHostKey observes a key for manual comparison without accessing the keyring.

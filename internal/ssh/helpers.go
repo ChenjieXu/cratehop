@@ -1,6 +1,7 @@
 package sshclient
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -41,7 +42,10 @@ func RunDocker(c commandRunner, binary, args, password string, allowSudo bool) (
 	}
 	cmd := ShellQuote(binary) + " " + args
 	out, err := c.Execute(cmd)
-	if err != nil && binary == "docker" && strings.Contains(strings.ToLower(out), "not found") {
+	// Exit 127 indicates a missing command. Docker can itself report
+	// "not found" for missing archive members after starting a load.
+	var exit interface{ ExitStatus() int }
+	if binary == "docker" && errors.As(err, &exit) && exit.ExitStatus() == 127 {
 		path, e := c.Execute("for p in /usr/bin/docker /usr/local/bin/docker /snap/bin/docker; do if test -x \"$p\"; then echo \"$p\"; break; fi; done")
 		if e == nil {
 			switch p := strings.TrimSpace(path); p {

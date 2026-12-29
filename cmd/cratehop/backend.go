@@ -142,6 +142,9 @@ func (c cli) transfer(ctx context.Context, host string, images []models.ImageInf
 }
 
 func (c cli) summary(result events.TaskCompletedData) int {
+	if result.InventoryError != "" {
+		fmt.Fprintln(c.diag, failureHint(result.InventoryError), "No images were sent.")
+	}
 	fmt.Fprintf(c.out, "Completed %d, skipped %d, failed %d, cancelled %d\n", result.CompletedImages, result.SkippedImages, result.FailedImages, result.CancelledImages)
 	if result.CancelledImages != 0 {
 		return 130
@@ -161,23 +164,29 @@ type reporter struct {
 }
 
 func (r *reporter) EmitTaskProgress(events.TaskProgressData) {}
-func (r *reporter) EmitTaskFailed(data events.TaskFailedData) {
-	hint := "Check the last transfer stage and host configuration."
+
+func failureHint(message string) string {
 	switch {
-	case strings.Contains(data.Error, "host key verification failed"):
-		hint = "Verify the SSH host key independently before updating trust."
-	case strings.Contains(data.Error, "SSH connect"):
-		hint = "Check SSH connectivity and credentials."
-	case strings.Contains(data.Error, "checksum mismatch"):
-		hint = "Archive verification failed. Retry the transfer."
-	case strings.Contains(data.Error, "remote docker load"):
-		hint = "Check remote Docker access and disk space."
-	case strings.Contains(data.Error, "pull image"):
-		hint = "Check the tag and local registry access."
+	case strings.Contains(message, "remote inventory unavailable"):
+		return "Check remote Docker access."
+	case strings.Contains(message, "host key verification failed"):
+		return "Verify the SSH host key independently before updating trust."
+	case strings.Contains(message, "SSH connect"):
+		return "Check SSH connectivity and credentials."
+	case strings.Contains(message, "checksum mismatch"):
+		return "Archive verification failed. Retry the transfer."
+	case strings.Contains(message, "remote docker load"):
+		return "Check remote Docker access and disk space."
+	case strings.Contains(message, "pull image"):
+		return "Check the tag and local registry access."
 	}
+	return "Check the last transfer stage and host configuration."
+}
+
+func (r *reporter) EmitTaskFailed(data events.TaskFailedData) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	fmt.Fprintf(r.out, "%s\t%s\n", data.ImageName, hint)
+	fmt.Fprintf(r.out, "%s\t%s\n", data.ImageName, failureHint(data.Error))
 }
 func (r *reporter) EmitTaskStatusChanged(data events.TaskStatusChangedData) {
 	r.mu.Lock()

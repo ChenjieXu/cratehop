@@ -19,7 +19,7 @@ type imageJob struct {
 	opts     models.TransferOptions
 }
 
-func transferSingleImage(ctx context.Context, mgr *Manager, idx int, img models.ImageInfo, cfg sshclient.Config, opts models.TransferOptions, skip bool, lookupErr error) {
+func transferSingleImage(ctx context.Context, mgr *Manager, idx int, img models.ImageInfo, cfg sshclient.Config, opts models.TransferOptions, skip bool) {
 	if !checkPause(ctx, mgr) {
 		return
 	}
@@ -27,10 +27,6 @@ func transferSingleImage(ctx context.Context, mgr *Manager, idx int, img models.
 	id := mgr.taskStatus.Tasks[idx].ID
 	mgr.mu.RUnlock()
 	j := imageJob{mgr: mgr, idx: idx, id: id, name: img.FullName(), cfg: cfg, opts: opts}
-	if lookupErr != nil {
-		j.fail(ctx, 0, lookupErr)
-		return
-	}
 	if skip {
 		j.status(models.TaskSkipped)
 		return

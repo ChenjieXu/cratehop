@@ -78,12 +78,14 @@ func (c *Client) execute(cmd, input string) (string, error) {
 		return "", fmt.Errorf("remote command with sensitive input failed")
 	}
 	text, err := stdout.result(&stderr, err)
-	// Strip password lines echoed to stdout, preserving tags which happen
-	// to contain a short password as a substring.
+	// Mark exact echoes so a structured reader can reject incomplete output.
+	// Keep tags containing a short password as a substring intact.
 	if secret := strings.TrimRight(input, "\r\n"); secret != "" && strings.Contains(text, secret) {
 		var filtered strings.Builder
 		for line := range strings.Lines(text) {
-			if strings.TrimRight(line, "\r\n") != secret {
+			if strings.TrimRight(line, "\r\n") == secret {
+				filtered.WriteString("[redacted]\n")
+			} else {
 				filtered.WriteString(line)
 			}
 		}

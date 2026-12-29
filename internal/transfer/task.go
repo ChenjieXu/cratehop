@@ -3,7 +3,6 @@ package transfer
 import (
 	"context"
 	"fmt"
-	"strings"
 	"sync"
 	"time"
 
@@ -26,28 +25,13 @@ func runTasks(ctx context.Context, mgr *Manager, images []models.ImageInfo, sshC
 	if options.SkipExisting && checkPause(ctx, mgr) {
 		existing, lookupErr = mgr.inventory(ctx, sshConfig, options)
 	}
-	jobs := make(chan int)
-	var wg sync.WaitGroup
-	for range min(len(images), max(1, options.Concurrency)) {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for idx := range jobs {
-				transferSingleImage(ctx, mgr, idx, images[idx], sshConfig, options, existing[images[idx].FullName()], lookupErr)
-			}
-		}()
+	if lookupErr == nil && ctx.Err() == nil {
+		runWorkers(ctx, mgr, images, sshConfig, options, existing)
 	}
-dispatch:
-	for idx := range images {
-		select {
-		case <-ctx.Done():
-			break dispatch
-		case jobs <- idx:
-		}
-	}
-	close(jobs)
-	wg.Wait()
 
+	// A failed check is one batch error. Keep the rows retryable without
+	// dispatching thousands of jobs or attributing failure to a pull.
+	var inventoryError string
 	mgr.mu.Lock()
 	if ctx.Err() != nil {
 		for i := range mgr.taskStatus.Tasks {
@@ -67,6 +51,13 @@ dispatch:
 			t.Speed = 0
 			mgr.taskStatus.CancelledImages++
 		}
+	} else if lookupErr != nil {
+		inventoryError = lookupErr.Error()
+		for i := range mgr.taskStatus.Tasks {
+			t := &mgr.taskStatus.Tasks[i]
+			t.Status, t.Error = models.TaskFailed, inventoryError
+		}
+		mgr.taskStatus.FailedImages = len(images)
 	}
 	mgr.cancel()
 	mgr.taskStatus.OverallProgress = CalculateOverallProgress(mgr.taskStatus)
@@ -76,6 +67,9 @@ dispatch:
 	status := mgr.taskStatus
 	mgr.mu.Unlock()
 
+	if inventoryError != "" {
+		mgr.logger.Error("Batch stopped before transfer: %s", inventoryError)
+	}
 	duration := status.EndTime.Sub(status.StartTime).Seconds()
 	mgr.logger.Info("Transfer completed: %d/%d succeeded, %d failed, %d skipped, %d cancelled (%.1fs)",
 		status.CompletedImages, status.TotalImages, status.FailedImages, status.SkippedImages, status.CancelledImages, duration)
@@ -87,8 +81,33 @@ dispatch:
 		FailedImages:    status.FailedImages,
 		SkippedImages:   status.SkippedImages,
 		CancelledImages: status.CancelledImages,
+		InventoryError:  inventoryError,
 		Duration:        duration,
 	})
+}
+
+func runWorkers(ctx context.Context, mgr *Manager, images []models.ImageInfo, sshConfig sshclient.Config, options models.TransferOptions, existing map[string]bool) {
+	jobs := make(chan int)
+	var wg sync.WaitGroup
+	for range min(len(images), max(1, options.Concurrency)) {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for idx := range jobs {
+				transferSingleImage(ctx, mgr, idx, images[idx], sshConfig, options, existing[images[idx].FullName()])
+			}
+		}()
+	}
+dispatch:
+	for idx := range images {
+		select {
+		case <-ctx.Done():
+			break dispatch
+		case jobs <- idx:
+		}
+	}
+	close(jobs)
+	wg.Wait()
 }
 
 // checkPause blocks the calling goroutine while the manager is paused.
@@ -116,14 +135,13 @@ func (m *Manager) inventory(ctx context.Context, cfg sshclient.Config, opts mode
 		return nil, fmt.Errorf("SSH connect for skip check: %w", err)
 	}
 	defer closeOnCancel(ctx, c)()
-	output, err := sshclient.RunDocker(c, opts.RemoteDockerPath, "images --format '{{.Repository}}:{{.Tag}}'", cfg.Password, opts.UseSudo)
+	tags, err := sshclient.ImageTags(c, opts.RemoteDockerPath, cfg.Password, opts.UseSudo)
 	if err != nil {
-		m.logger.Warn("Failed to check remote images: %v", err)
-		return nil, nil
+		return nil, err
 	}
-	existing := make(map[string]bool)
-	for line := range strings.SplitSeq(output, "\n") {
-		existing[strings.TrimSpace(line)] = true
+	existing := make(map[string]bool, len(tags))
+	for _, tag := range tags {
+		existing[tag] = true
 	}
 	return existing, nil
 }

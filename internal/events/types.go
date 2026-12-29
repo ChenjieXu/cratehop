@@ -35,6 +35,7 @@ type TaskCompletedData struct {
 	FailedImages    int     `json:"failedImages"`
 	CancelledImages int     `json:"cancelledImages"`
 	SkippedImages   int     `json:"skippedImages"`
+	InventoryError  string  `json:"inventoryError,omitempty"`
 	Duration        float64 `json:"duration"`
 }
 
