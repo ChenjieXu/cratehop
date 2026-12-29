@@ -22,6 +22,7 @@ Make sure the Go binary directory is on your PATH. Resolve any missing native bu
 | `make frontend` | Generate bindings, type-check Vue and build production assets. |
 | `make check` | Build frontend assets, check Go formatting and module integrity, run vet, Go tests and Vitest. |
 | `make race` | Run Go tests with the race detector on a supported native toolchain. |
+| `make live` | Optional [local Docker round trip](docs/architecture.md#verification). Requires an explicit Unix socket, the Docker CLI, a POSIX host and race detector support. |
 | `make build` | Build the native application in `build/bin/`. |
 
 ### Without Make
@@ -31,6 +32,8 @@ These commands use the same order as CI. Go embeds `frontend/dist` when compilin
 ```sh
 if [ "$(go env GOHOSTOS)" = darwin ]; then
   export SDKROOT="$(xcrun --sdk macosx --show-sdk-path)"
+  export CGO_CFLAGS="-O2 -g -mmacosx-version-min=13.0"
+  export CGO_LDFLAGS="-O2 -g -mmacosx-version-min=13.0"
 fi
 go mod download
 go mod verify

@@ -4,6 +4,12 @@ on:
   push:
   pull_request:
   workflow_dispatch:
+    inputs:
+      live_docker:
+        description: Run the isolated local Docker round trip on Linux
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -38,7 +44,10 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - name: Select the SDK from the active Xcode toolchain
         if: runner.os == 'macOS'
-        run: echo "SDKROOT=$(xcrun --sdk macosx --show-sdk-path)" >> "$GITHUB_ENV"
+        run: |
+          echo "SDKROOT=$(xcrun --sdk macosx --show-sdk-path)" >> "$GITHUB_ENV"
+          echo "CGO_CFLAGS=-O2 -g -mmacosx-version-min=13.0" >> "$GITHUB_ENV"
+          echo "CGO_LDFLAGS=-O2 -g -mmacosx-version-min=13.0" >> "$GITHUB_ENV"
       - name: Install Linux GUI headers
         if: runner.os == 'Linux'
         run: |
@@ -70,8 +79,12 @@ jobs:
       - name: Check backend
         run: |
           go vet ./...
+          go vet -tags docker_e2e ./transfer
           go test ./...
           git diff --exit-code -- go.mod go.sum frontend/package.json frontend/package-lock.json
+      - name: Verify Docker round trip on a disposable runner
+        if: runner.os == 'Linux' && github.event_name == 'workflow_dispatch' && inputs.live_docker
+        run: DOCKER_HOST=unix:///var/run/docker.sock make live
       - name: Build desktop application
         run: |
           flags=()

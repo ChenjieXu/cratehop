@@ -10,14 +10,16 @@
 
 | | Archive (default) | Stream |
 | --- | --- | --- |
-| Path | Docker export → temporary file → SCP → docker load | Docker export → SSH stdin → docker load |
+| Path | Docker export → temporary file → SCP or verified upload → docker load | Docker export → SSH stdin → docker load |
 | Extra archive space | Local and remote | No intermediate archive |
 | gzip | Optional | Optional |
-| Remote requirements | POSIX shell, SCP receiver and Docker | POSIX shell and direct Docker access |
+| Remote requirements | POSIX shell, Docker and SCP or [resume tools](docs/architecture.md#verified-resume) | POSIX shell and direct Docker access |
 | sudo | Optional retry on permission errors | Unsupported |
-| Progress | Stages, upload percentage and speed | Stages and speed |
+| Progress | Stages, upload percentage and speed | Sent bytes, speed and processed images |
 
-Docker still needs space to load the layers. Neither mode resumes partial bytes. A stopped connection may leave a remote archive or an ongoing Docker operation.
+**Unstable connection?** Turn on **Resume interrupted uploads** in Archive mode. CrateHop hashes the export while saving, verifies any remote prefix before appending and checks the complete SHA-256 before loading. It can reconnect twice. A later batch can reuse a partial file only if the exported bytes match exactly. This requires a writable directory, compatible `stat` and either `sha256sum` or `shasum` on the destination. See [recovery and disk use](docs/architecture.md#verified-resume).
+
+Both modes need room for Docker layers. Stopping a transfer can leave an archive or an active load on the destination. Streams restart from the beginning.
 
 ## Build a development copy
 
@@ -35,16 +37,16 @@ Launch the native app under `build/bin`. The first build requires network access
 ## First transfer
 
 1. Start your local Docker engine. For a first test, use an existing small image and a disposable destination with a compatible CPU architecture.
-2. Add a host with its SSH port, username and password or absolute private-key path. Passwords use the system credential store. Encrypted private-key prompts are unsupported.
-3. Verify the server using your OpenSSH `~/.ssh/known_hosts` file or an independently verified SHA256 fingerprint. A configured fingerprint takes precedence. **Inspect host fingerprint** on a saved host only observes a key. Compare it with the administrator's value before entering it. Unknown and changed keys are rejected before authentication.
+2. Add a host with its SSH port, username and password or private-key path (absolute or starting with `~/`). Passwords use the system credential store. Encrypted private-key prompts are unsupported.
+3. Verify the server using your OpenSSH `~/.ssh/known_hosts` file or an independently verified SHA256 fingerprint. A configured fingerprint takes precedence. Use **Preview key** while adding or editing a host. Compare the observed fingerprint through an independent channel before confirming. The preview sends no credentials. Unknown and changed keys are rejected before authentication.
 4. Choose **Local images**, type an image reference, or import a plain text file with one name and tag per line. Local discovery merges into the queue without selecting new entries. Manual entries are selected automatically. Missing local images require registry access from the source.
-5. Review the destination, mode and selected tags, then start the batch. The connection test checks Docker access without sudo. Archive mode accepts an existing writable absolute directory and can remove archives after a successful load.
+5. Search by name or tag and filter by destination status. Select all includes every matching page. Hidden selections also transfer unless you deselect them. Refresh the inventory from the Remote column, review the destination and start the batch. The connection test checks Docker access without sudo. Archive mode accepts an existing writable absolute directory and can remove archives after a successful load.
 6. Check the Tasks view. Pause takes effect at step boundaries. Select unfinished images to prepare a retry, then confirm the destination and start again. History lasts for the current session.
 
 **Skip existing** compares repository and tag against one inventory snapshot per batch. A reused tag can point to different content. Turn skipping off to replace it and check that the local image is current. If inventory listing fails after connection, the batch logs a warning and continues without skipping.
 
 ## Compatibility
 
-CrateHop was developed as Docker Mover. The config directory and credential service retain the name `docker-mover` so existing profiles remain usable. Earlier versions accepted unknown SSH keys. Verify the destination before reconnecting. Avoid running both versions at once.
+CrateHop was developed as Docker Mover. The config directory and credential service retain the name `docker-mover` so existing profiles remain usable. Earlier versions accepted unknown SSH keys. Verify the destination before reconnecting. Avoid running both versions at once. If CrateHop cannot load `config.yaml`, changes are blocked until you repair it and choose **Settings → Reload**.
 
 See [the test matrix and known limits](docs/architecture.md) before distributing binaries. Screenshots use synthetic data.

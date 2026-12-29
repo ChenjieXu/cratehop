@@ -1,10 +1,13 @@
 # Run from the repository root with GNU Make and a POSIX shell.
-.PHONY: setup bindings frontend check race build
+.PHONY: setup bindings frontend check race build live
 
 GOOS_HOST := $(shell go env GOHOSTOS)
 ifeq ($(GOOS_HOST),darwin)
 # Match the SDK to the active Xcode toolchain unless the user selected one.
 export SDKROOT ?= $(shell xcrun --sdk macosx --show-sdk-path)
+# Match the deployment target declared by build/darwin/Info.plist.
+export CGO_CFLAGS ?= -O2 -g -mmacosx-version-min=13.0
+export CGO_LDFLAGS ?= -O2 -g -mmacosx-version-min=13.0
 endif
 
 setup:
@@ -25,6 +28,7 @@ check: frontend
 	if [ -n "$$unformatted" ]; then echo "$$unformatted"; exit 1; fi
 	go mod verify
 	go vet ./...
+	go vet -tags docker_e2e ./transfer
 	go test ./...
 	cd frontend && npm test
 
@@ -38,3 +42,8 @@ endif
 
 build: frontend
 	wails build -m -s -skipbindings -skipembedcreate -nosyncgomod -trimpath $(WAILS_FLAGS)
+
+# Opt in with an explicit local Unix socket. Creates and removes one random tag.
+live:
+	@case "$$DOCKER_HOST" in unix:///*) ;; *) echo "Set DOCKER_HOST to a local unix:/// socket"; exit 1;; esac
+	CRATEHOP_LIVE_DOCKER=1 go test -race -tags docker_e2e ./transfer -run '^TestLiveDocker$$' -count=1 -timeout 3m -v

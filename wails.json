@@ -11,7 +11,7 @@
   },
   "info": {
     "productName": "CrateHop",
-    "productVersion": "0.1.0",
+    "productVersion": "0.2.0",
     "comments": "Transfer Docker images over SSH",
     "copyright": "Copyright (c) 2026 许晨杰",
     "companyName": "CrateHop"

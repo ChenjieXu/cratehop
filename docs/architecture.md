@@ -15,14 +15,29 @@ One manager accepts a single batch at a time. Workers share an immutable remote 
 
 Archive jobs use private temporary directories and unique names. A successful upload is acknowledged before the local file is removed. Remote removal is opt-in and follows a successful load. Stream jobs connect an optional gzip writer to an unbuffered Go pipe. The SSH reader sets the pace of export. A remote failure closes the pipe and cancels the Docker request. The final archive length is unknown in advance, so the displayed percentage measures stages.
 
+## Verified resume
+
+Archive mode defaults to SCP. Opting into resume replaces SCP with SSH commands that receive the archive on stdin. The Docker SDK export is parsed as a tar stream to catch truncated members, missing trailers and trailing daemon errors. This validates framing only. In streaming mode the receiver may have consumed bytes before an export failure becomes detectable.
+
+1. Compute SHA-256 while writing the local archive. Compression, if enabled, occurs before hashing. The local copy survives reconnects within the current job and is removed when it ends.
+2. On the remote host, use `.cratehop-<digest>/data.part` under the selected directory. Check ownership and mode (0700 for the directory and 0600 for the file), reject symlinks and multiply linked files, and use a directory lock per command. Choose a trusted writable parent, preferably a private directory.
+3. Compare a remote partial digest with the same prefix read locally. Append the suffix only if they match and the length is unchanged. A mismatched prefix restarts the upload. Verify final size and digest before moving the file to the per-job name. A checksum failure prevents loading.
+4. Back off for one and two seconds after a transport interruption or a busy lock. A failed load is never automatically retried by this reconnect loop. A new batch needs the same account, directory and byte-identical export to reuse data. A new export of the same tag may have different bytes.
+
+Requirements include a POSIX shell, standard file utilities, GNU/Linux or Darwin-compatible `stat`, and `sha256sum` or `shasum -a 256`. The owner must be able to write directly. The sudo option applies to Docker commands only. A crash can leave an empty `lock` directory or a partial archive. Inspect the exact digest directory, check for active writers and preserve needed data before manually removing any stale files. Normal cleanup after loading applies only to a successfully loaded per-job archive.
+
 ## Verification
 
 Run `make setup check race build` on a toolchain supporting Go's race detector. Run `go test -run TestStreamOverLoopback -race ./transfer` for the cross-package path. Run `go test -run '^$' -bench BenchmarkBatchProgress -benchmem ./transfer` to compare aggregate updates with full scans. This benchmark excludes network, disk, locks and rendering.
 
 The loopback test exercises the Docker SDK, gzip, pipe, SSH host-key verification, command negotiation and byte-for-byte recovery. The Docker HTTP endpoint and the receiver implementing docker load are fixtures. The tests do not establish compatibility with a specific real daemon, registry, keychain, SSH server or OS. The CI matrix builds desktop targets without releasing them.
 
+For a real-engine check, start a disposable local Docker daemon and opt in explicitly. On Linux with a standard socket run `DOCKER_HOST=unix:///var/run/docker.sock make live`. For Docker Desktop on macOS use `DOCKER_HOST="unix://$HOME/.docker/run/docker.sock" make live`. The test generates a random 4 MiB layer and tag, streams gzip over authenticated loopback SSH into the CLI, then simulates a disconnect while executing the verified upload scripts locally. It removes the test tag before the archive load and compares the image ID and filesystem layer digests. Cleanup is limited to that generated tag. No container or registry is needed. The test uses one daemon. A manual Linux CI dispatch can opt in using `live_docker`.
+
 Before release, use two disposable Docker engines. Test a tag absent at the destination in both modes with gzip on and off. Compare image IDs after loading, confirm a repeated batch skips, then interrupt an upload. Check archive retention, wrong-key rejection and retry behavior. Test the packaged application on each advertised OS.
 
 ## Local storage
 
 The legacy directory name is intentional. Configuration lives under Library/Application Support/docker-mover on macOS, APPDATA/docker-mover on Windows and ~/.config/docker-mover on Linux. Hosts reference credentials by ID in the system keyring. Do not publish configuration or logs. A manual remote_docker_path in the transfer section is a literal executable path, without shell options. Stream mode requires that path or docker on PATH.
+
+The remote inventory shown in the queue is a preview. It refreshes when the destination, sudo choice or latest batch changes, when a queue first has images, or on manual refresh. Editing individual rows reuses that snapshot. Starting a batch with skip enabled always requests a fresh inventory. Unknown and stale responses are discarded. Failed configuration loads block writes to hosts, settings and credentials until a successful reload.
