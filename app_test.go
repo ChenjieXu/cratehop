@@ -12,9 +12,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/chenjiexu/cratehop/config"
-	"github.com/chenjiexu/cratehop/models"
-	"github.com/chenjiexu/cratehop/service"
+	"github.com/chenjiexu/cratehop/internal/config"
+	"github.com/chenjiexu/cratehop/internal/models"
+	"github.com/chenjiexu/cratehop/internal/service"
 	"github.com/zalando/go-keyring"
 	"golang.org/x/crypto/ssh"
 )

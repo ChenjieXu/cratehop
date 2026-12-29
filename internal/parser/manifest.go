@@ -5,7 +5,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/chenjiexu/cratehop/models"
+	"github.com/chenjiexu/cratehop/internal/models"
 	"github.com/distribution/reference"
 )
 

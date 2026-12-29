@@ -87,7 +87,7 @@ jobs:
       - name: Check backend
         run: |
           go vet ./...
-          go vet -tags docker_e2e ./transfer
+          go vet -tags docker_e2e ./internal/transfer
           go test ./...
           git diff --exit-code -- go.mod go.sum frontend/package.json frontend/package-lock.json
       - name: Check the CLI, browser parser, versions and release tools

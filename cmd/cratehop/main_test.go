@@ -11,8 +11,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/chenjiexu/cratehop/events"
-	"github.com/chenjiexu/cratehop/models"
+	"github.com/chenjiexu/cratehop/internal/events"
+	"github.com/chenjiexu/cratehop/internal/models"
 )
 
 func invoke(t *testing.T, input string, args ...string) (int, string, string) {

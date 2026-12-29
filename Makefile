@@ -27,11 +27,11 @@ frontend: bindings
 	cd frontend && npm run build
 
 check: frontend
-	@unformatted=$$(gofmt -l *.go */*.go internal/*/*.go cmd/*/*.go) || exit 1; \
+	@unformatted=$$(gofmt -l *.go cmd internal) || exit 1; \
 	if [ -n "$$unformatted" ]; then echo "$$unformatted"; exit 1; fi
 	go mod verify
 	go vet ./...
-	go vet -tags docker_e2e ./transfer
+	go vet -tags docker_e2e ./internal/transfer
 	GOOS=js GOARCH=wasm go vet ./cmd/planner
 	go test ./...
 	cd frontend && npm test
@@ -50,7 +50,7 @@ build: frontend
 # Opt in with an explicit local Unix socket. Creates and removes one random tag.
 live:
 	@case "$$DOCKER_HOST" in unix:///*) ;; *) echo "Set DOCKER_HOST to a local unix:/// socket"; exit 1;; esac
-	CRATEHOP_LIVE_DOCKER=1 go test -race -tags docker_e2e ./transfer -run '^TestLiveDocker$$' -count=1 -timeout 3m -v
+	CRATEHOP_LIVE_DOCKER=1 go test -race -tags docker_e2e ./internal/transfer -run '^TestLiveDocker$$' -count=1 -timeout 3m -v
 
 # CLI and offline preview can each be built without the desktop frontend.
 cli:

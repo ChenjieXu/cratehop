@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/chenjiexu/cratehop/models"
+	"github.com/chenjiexu/cratehop/internal/models"
 )
 
 // ParseImageNameTag splits "name:tag" into its components.

@@ -11,9 +11,9 @@ import (
 	"os"
 	"strings"
 
+	"github.com/chenjiexu/cratehop/internal/models"
 	"github.com/chenjiexu/cratehop/internal/parser"
 	"github.com/chenjiexu/cratehop/internal/version"
-	"github.com/chenjiexu/cratehop/models"
 )
 
 const usage = `CrateHop — move Docker images over SSH

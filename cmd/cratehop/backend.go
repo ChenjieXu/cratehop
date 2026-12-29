@@ -13,13 +13,13 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/chenjiexu/cratehop/config"
-	"github.com/chenjiexu/cratehop/docker"
-	"github.com/chenjiexu/cratehop/events"
-	"github.com/chenjiexu/cratehop/logger"
-	"github.com/chenjiexu/cratehop/models"
-	"github.com/chenjiexu/cratehop/service"
-	"github.com/chenjiexu/cratehop/transfer"
+	"github.com/chenjiexu/cratehop/internal/config"
+	"github.com/chenjiexu/cratehop/internal/docker"
+	"github.com/chenjiexu/cratehop/internal/events"
+	"github.com/chenjiexu/cratehop/internal/logger"
+	"github.com/chenjiexu/cratehop/internal/models"
+	"github.com/chenjiexu/cratehop/internal/service"
+	"github.com/chenjiexu/cratehop/internal/transfer"
 )
 
 func (c cli) doctor(ctx context.Context) int {
