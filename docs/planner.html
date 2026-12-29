@@ -1,0 +1,258 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>CrateHop · Image planner</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:light;--ink:#14233f;--gray:#586981;--blue:#2055dc;--line:#dce3ee;--paper:#fff;--bg:#f4f7fc;--light:#edf3ff;--ok:#067355;--tint:#e6f8ef;--red:#b33239;--rose:#fff0f0}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC",sans-serif;-webkit-font-smoothing:antialiased}
+button{appearance:none;display:inline-flex;align-items:center;justify-content:center;gap:7px;padding:0 13px;min-height:36px;color:inherit;background:var(--paper);border:1px solid var(--line);border-radius:8px;font:inherit;font-size:13px;font-weight:560;cursor:pointer}
+button:hover:enabled{border-color:var(--blue);color:var(--blue)}
+button:disabled{opacity:.45;cursor:default}
+:focus-visible{outline:3px solid #88afff;outline-offset:2px}
+svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.wrap{width:min(1120px,92%);margin:auto}
+header{border-bottom:1px solid var(--line);background:var(--paper)}
+header .wrap,.bar,.inline,.status,.bottom,.heading,.stats,.tools,footer,.brand{display:flex;align-items:center;gap:12px}
+header .wrap{height:70px}
+.brand{gap:9px;font-size:23px;font-weight:760;letter-spacing:-1px}
+.brand svg{width:36px;height:36px;stroke:none}
+.brand b{color:var(--blue)}
+.version{font:12px ui-monospace,Menlo,monospace;color:var(--gray)}
+.local{margin-left:auto;color:var(--ok);font-size:13px;gap:7px}
+#lang{margin-left:10px}
+.heading{justify-content:space-between;padding:42px 0 30px}
+.heading p{color:var(--gray);margin:8px 0 0;font-size:15px}
+.heading img{width:240px;max-height:116px}
+h1{font-size:clamp(29px,3vw,40px);letter-spacing:-1px;line-height:1.28;margin:0}
+section{min-width:0;border:1px solid var(--line);border-radius:15px;box-shadow:0 5px 18px #1b406406;overflow:hidden;background:var(--paper);display:flex;flex-direction:column}
+.grid{display:grid;grid-template-columns:1.07fr 1fr;gap:20px}
+.bar{min-height:68px;padding:12px 21px;border-bottom:1px solid var(--line);gap:9px}
+.bar svg{color:var(--blue)}
+h2{font-size:16px;line-height:1.4;margin:0;font-weight:660;letter-spacing:-.3px}
+.bar button,.status{margin-left:auto}
+.tools{padding:13px 20px 15px;flex-wrap:wrap;gap:7px}
+.tools button{font-size:12px;min-height:30px;padding:0 10px;background:var(--bg)}
+#clear{background:none;border:0;color:var(--gray);margin-left:auto}
+.status{border-radius:30px;padding:4px 11px;font-size:12px;color:var(--ok);background:var(--tint);gap:6px;font-weight:580}
+.status:before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
+.bad{color:var(--red);background:var(--rose)}
+.editor{background:#12203a;display:flex;min-height:262px;flex:1;position:relative;color:#dce9ff;margin:0 20px;border-radius:10px;overflow:hidden}
+textarea,pre,code,.mono{font-family:"SFMono-Regular",Consolas,"Liberation Mono",monospace}
+textarea,#lines{font-size:13px;line-height:26px;padding:15px 12px;margin:0;tab-size:2;white-space:pre}
+#lines{position:absolute;left:0;top:0;bottom:0;width:51px;color:#7892b3;text-align:right;border-right:1px solid #293852;font-family:monospace;overflow:hidden;user-select:none}
+textarea{position:absolute;inset:0 0 0 51px;resize:none;background:none;border:none;color:inherit;outline:none;caret-color:#80dbfa}
+.editor:focus-within{box-shadow:0 0 0 3px #87b2ff}
+textarea:focus-visible{outline:none}
+.bottom{padding:17px 20px;color:var(--gray);font-size:12px;justify-content:space-between}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);padding:16px 0;margin:0 20px;border-bottom:1px solid var(--line);gap:0}
+.stats div{padding-left:20px;border-left:1px solid var(--line)}
+.stats div:first-child{padding-left:0;border:0}
+dt{font-size:12px;color:var(--gray)}
+dd{font-size:25px;font-weight:640;margin:0;line-height:1.4;font-variant-numeric:tabular-nums}
+.stats div:first-child dd{color:var(--blue)}
+#results{margin:10px 20px;max-height:248px;overflow:auto;flex:1;padding:0;list-style:none}
+li{display:flex;align-items:center;gap:10px;word-break:break-all;padding:12px 0;border-bottom:1px solid var(--line);font:13px/1.6 ui-monospace,Menlo,monospace}
+li:last-child{border:0}
+li svg{color:var(--blue)}
+li button{border:0;min-height:24px;background:none;padding:0;color:var(--red);text-align:left;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;word-break:normal}
+#pager{display:flex;align-items:center;justify-content:flex-end;gap:12px;margin:0 20px 12px;color:var(--gray)}
+#info{margin:0 20px;color:var(--gray);font-size:13px;overflow-wrap:anywhere}
+#info.error{color:var(--red)}
+.buttons{display:flex;justify-content:flex-end;padding:17px 20px;gap:10px}
+#save{background:#245be5;color:white;border-color:#245be5}
+#save:enabled:hover{background:#194bcb}
+footer{justify-content:space-between;align-items:baseline;color:var(--gray);padding:24px 0 40px;font-size:12px}
+footer code{background:var(--paper);border:1px solid var(--line);border-radius:6px;padding:5px 8px;margin-left:8px;overflow-wrap:anywhere}
+summary{cursor:pointer}
+details[open]{width:100%}
+footer:has(details[open]){flex-wrap:wrap}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:250px;overflow:auto}
+[hidden]{display:none!important}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--ink:#ebf0fb;--gray:#a5b6d3;--paper:#152138;--bg:#0e1829;--blue:#90b5ff;--light:#203258;--line:#2c3b54;--ok:#64dcaf;--tint:#163b39;--red:#ffa1aa;--rose:#44242f}.editor{background:#0c1628}}
+@media(max-width:875px){.grid{grid-template-columns:1fr}.heading img{width:172px}.heading{padding:30px 0 24px}footer{flex-wrap:wrap}.editor{min-height:222px}}
+@media(max-width:580px){.heading img,.version{display:none}.brand{font-size:19px}.brand svg{width:30px;height:30px}.local{font-size:11px}.local svg{display:none}#lang{padding:0 9px;margin:0}header .wrap{gap:8px;height:60px}.heading p{font-size:14px}.tools,.bar,.bottom,.buttons{padding-inline:14px}.editor,#results,.stats,#info{margin-inline:14px}.bar{min-height:56px}.bottom{gap:7px}.tools{gap:2px}.tools button{padding:0 7px}.stats div{padding-left:10px}textarea{font-size:12px}.buttons{flex-wrap:wrap}footer code{display:block;margin:6px 0}}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute;visibility:hidden" aria-hidden="true"><defs>
+<symbol id="cube" viewBox="0 0 24 24"><path d="m12 2 9 5v10l-9 5-9-5V7zM3 7l9 5 9-5m-9 5v10"/></symbol>
+<symbol id="list" viewBox="0 0 24 24"><path d="M9 5h12M9 12h12M9 19h12M3 5h1m-1 7h1m-1 7h1"/></symbol>
+</defs></svg>
+<header><div class="wrap">
+<div class="brand">@@MARK@@<span>Crate<b>Hop</b></span></div><span class="version">v@@VERSION@@</span>
+<span class="inline local"><svg viewBox="0 0 24 24"><path d="m12 2 9 4v5q0 7-9 11-9-4-9-11V6zM8 12l3 3 5-6"/></svg><span data-i="local"></span></span>
+<button id="lang">English</button></div></header>
+<main class="wrap">
+<div class="heading"><div><h1 data-i="title"></h1><p data-i="intro"></p></div><img alt="" src="data:image/svg+xml;base64,@@ROUTE@@"></div>
+<div class="grid">
+<section>
+<div class="bar"><svg><use href="#list"/></svg><h2 data-i="input"></h2><button id="open" data-i="open"></button><input type="file" accept=".txt,.list" id="file" hidden></div>
+<div class="tools"><button id="sample" data-i="example"></button><button id="invalid" data-i="mistakes"></button><button id="clear" data-i="clear"></button></div>
+<div class="editor"><div id="lines" aria-hidden="true"></div>
+<textarea id="source" aria-label="Image list" spellcheck="false" autocapitalize="off" autocomplete="off" wrap="off">@@EXAMPLE@@</textarea>
+<textarea id="invalidText" hidden>@@INVALID@@</textarea></div>
+<div class="bottom"><span data-i="rule"></span><span id="size" class="mono"></span></div>
+</section>
+<section>
+<div class="bar"><svg id="resultIcon"><use href="#cube"/></svg><h2 data-i="output"></h2><span class="status" id="badge" role="status"></span></div>
+<dl class="stats"><div><dt data-i="unique"></dt><dd id="unique">—</dd></div><div><dt data-i="duplicates"></dt><dd id="duplicates">—</dd></div><div><dt data-i="errors"></dt><dd id="errors">—</dd></div></dl>
+<ul id="results"></ul>
+<div id="pager" hidden><button id="prev" data-i="prev"></button><span id="page" aria-live="polite"></span><button id="next" data-i="next"></button></div>
+<p id="info" aria-live="polite"></p>
+<div class="buttons"><button id="copy" data-i="copy" disabled></button><button id="save" disabled><svg viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></svg><span data-i="save"></span></button></div>
+</section>
+</div>
+<footer><div><span data-i="cli"></span><code>cratehop plan --file images.txt</code></div><details><summary data-i="notices"></summary><pre>@@NOTICES@@</pre></details></footer>
+</main>
+<script>@@WASM_EXEC@@</script>
+<script>
+'use strict'
+const $=id=>document.getElementById(id)
+const source=$('source'), sample=source.value, result=$('results')
+const messages={
+ local:['仅在本机处理','Local only'],title:['镜像清单检查器','Image list planner'],
+ intro:['贴入镜像名称，检查标签、去除重复，再导入 CrateHop。','Check tags, remove duplicates and prepare a list for CrateHop.'],
+ prev:['上一页','Previous'],next:['下一页','Next'],
+ split:['补全标签后清单超过 1 MiB。请分批导出。','The list exceeds 1 MiB after adding tags. Export smaller batches.'],
+ input:['输入清单','Image list'],open:['打开文件','Open file'],clear:['清空','Clear'],
+ example:['载入示例','Sample'],mistakes:['试试错误示例','Try invalid input'],rule:['每行一个镜像 · UTF-8 · 最大 1 MiB','One per line · UTF-8 · Max 1 MiB'],
+ output:['检查结果','Review'],unique:['有效镜像','Unique images'],duplicates:['重复项','Duplicates'],errors:['错误行','Invalid rows'],
+ ready:['可导入','Ready'],invalid:['需要修正','Needs attention'],empty:['等待输入','No input'],copy:['复制清单','Copy list'],copied:['已复制','Copied'],save:['下载清单','Download list'],
+ cli:['命令行复核','Check in the CLI'],notices:['许可证与第三方声明','Licenses and notices'],
+ loading:['正在启动本地解析器…','Starting the offline parser…'],failed:['解析器启动失败。请在支持 WebAssembly 的浏览器中打开完整文件。','Open the complete file in a browser with WebAssembly support.'],
+ ok:['未指定标签时使用 latest。仅校验格式，不查询仓库或传输镜像。','Missing tags default to latest. No registry lookups or transfers are performed.'],
+ fix:['点击错误行返回原文修改。修复全部错误后即可导出。','Select an error to edit its line. Resolve all issues before exporting.'],
+ hint:['输入镜像名，或试用左侧示例。','Enter an image name or load the sample.'],
+ invalid_reference:['镜像名称或标签无效','Invalid image name or tag'],digest_unsupported:['请用标签替代摘要引用','Use a tag instead of a digest'],
+ limit:['请将文件拆分为不超过 1 MiB、每份最多 10,000 条的 UTF-8 清单。','Use UTF-8 lists of at most 1 MiB and 10,000 entries.'],
+ read:['无法读取文件，请检查 UTF-8 编码与文件大小。','Cannot read the file. Check UTF-8 encoding and file size.'],
+ denied:['浏览器未允许复制，请使用下载清单。','Copy unavailable. Use Download list.']
+}
+let lang=navigator.language.toLowerCase().startsWith('zh')?0:1, ready=false, failure='', normalized='', revision=0, timer, copied
+const tr=k=>messages[k][lang]
+function translate(){
+ document.documentElement.lang=lang?'en':'zh-CN';$('lang').textContent=lang?'中文':'English'
+ document.title='CrateHop · '+tr('title')
+ document.querySelectorAll('[data-i]').forEach(el=>el.textContent=tr(el.dataset.i))
+ source.setAttribute('aria-label',tr('input'))
+}
+let lineCount=1
+function gutter(){
+ const start=Math.max(0,Math.floor(source.scrollTop/26))
+ $('lines').textContent=Array.from({length:Math.max(0,Math.min(lineCount-start,32))},(_,i)=>start+i+1).join('\n')
+ $('lines').style.paddingTop=(15-source.scrollTop%26)+'px'
+ $('lines').style.transform=source.scrollTop%26>15?'translateY(-'+(source.scrollTop%26-15)+'px)':''
+ if(source.scrollTop%26>15)$('lines').style.paddingTop='0px'
+}
+function inspect(){
+ clearTimeout(timer);clearTimeout(copied);$('copy').textContent=tr('copy')
+ lineCount=1
+ const text=source.value
+ for(let i=0;i<text.length;i++)if(text.charCodeAt(i)===10)lineCount++
+ gutter();result.replaceChildren();$('pager').hidden=true
+ const bytes=new TextEncoder().encode(source.value).length
+ $('size').textContent=bytes<1024?bytes+' B':(bytes/1024).toFixed(1)+' KiB'
+ const plan=ready&&!failure&&bytes<=1048576?JSON.parse(window.cratehopPlan(source.value)):{}
+ const {images=[],duplicates=0,issues=[]}=plan
+ const error=failure||(!ready?'loading':bytes>1048576||plan.error?'limit':'')
+ const output=images.length?images.join('\n')+'\n':''
+ const tooLarge=output.length>1048576
+ const state=error||issues.length||tooLarge?'invalid':images.length?'ready':'empty'
+ normalized=state==='ready'?output:''
+ $('unique').textContent=error?'—':images.length
+ $('duplicates').textContent=error?'—':duplicates
+ $('errors').textContent=error?'—':issues.length
+ $('badge').textContent=tr(state);$('badge').classList.toggle('bad',state==='invalid')
+ $('info').textContent=tr(error||(issues.length?'fix':tooLarge?'split':images.length?'ok':'hint'))
+ $('info').classList.toggle('error',state==='invalid')
+ $('copy').disabled=$('save').disabled=!normalized
+ if(error)return
+ const items=issues.length?issues:images
+ const pages=Math.ceil(items.length/100)
+ $('pager').hidden=pages<=1
+ $('prev').onclick=()=>show(page-1)
+ $('next').onclick=()=>show(page+1)
+ let page=0
+ function show(n){
+   page=n
+   $('page').textContent=(n+1)+' / '+pages
+   $('prev').disabled=n===0
+   $('next').disabled=n+1>=pages
+   result.replaceChildren()
+   result.scrollTop=0
+   for(const item of items.slice(n*100,n*100+100))result.append(rowFor(item,issues.length>0))
+ }
+ if(pages)show(0)
+}
+function rowFor(item,isIssue){
+   const row=document.createElement('li')
+   if(isIssue){
+     const btn=document.createElement('button')
+     btn.textContent=(lang?'Line '+item.line:'第 '+item.line+' 行')+' · '+tr(item.code)
+     btn.onclick=()=>{
+       const lines=source.value.split('\n'), start=lines.slice(0,item.line-1).reduce((n,s)=>n+s.length+1,0)
+       source.focus();source.setSelectionRange(start,start+lines[item.line-1].length);source.scrollTop=Math.max(0,(item.line-3)*26)
+     }
+     row.append(btn)
+   }else{
+     const icon=$('resultIcon').cloneNode(true);icon.removeAttribute('id')
+     row.append(icon,document.createTextNode(item))
+   }
+   return row
+}
+function replace(text){
+ ++revision;failure='';source.value=text;source.scrollTop=source.scrollLeft=0;inspect()
+}
+source.onscroll=gutter
+source.oninput=()=>{
+ ++revision;failure='';normalized='';$('pager').hidden=true;$('copy').disabled=$('save').disabled=true;result.replaceChildren()
+ clearTimeout(timer);timer=setTimeout(inspect,110)
+}
+$('lang').onclick=()=>{lang=1-lang;translate();inspect()}
+$('sample').onclick=()=>replace(sample)
+$('invalid').onclick=()=>replace($('invalidText').value)
+$('clear').onclick=()=>{replace('');source.focus()}
+$('open').onclick=()=>$('file').click()
+$('file').onchange=async e=>{
+ const file=e.target.files[0];e.target.value=''
+ if(!file)return
+ clearTimeout(timer)
+ const current=++revision
+ $('copy').disabled=$('save').disabled=true
+ try{
+  if(file.size>1048576)throw Error()
+  const text=new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer())
+  if(current===revision)replace(text)
+ }catch{
+  if(current===revision){failure='read';source.value='';inspect()}
+ }
+}
+$('copy').onclick=async()=>{
+ if(!normalized)return
+ const current=revision
+ try{
+   await navigator.clipboard.writeText(normalized)
+   if(current===revision){$('copy').textContent=tr('copied');copied=setTimeout(()=>$('copy').textContent=tr('copy'),1500)}
+ }catch{if(current===revision)$('info').textContent=tr('denied')}
+}
+$('save').onclick=()=>{
+ if(!normalized)return
+ const link=document.createElement('a')
+ link.download='images.txt';link.href=URL.createObjectURL(new Blob([normalized],{type:'text/plain;charset=utf-8'}))
+ link.click();setTimeout(()=>URL.revokeObjectURL(link.href),3000)
+}
+translate();inspect()
+async function init(){
+ const go=new Go()
+ const bytes=Uint8Array.from(atob('@@WASM_BASE64@@'),s=>s.charCodeAt(0))
+ const loaded=await WebAssembly.instantiate(bytes,go.importObject)
+ go.run(loaded.instance)
+ if(typeof window.cratehopPlan!=='function')throw Error()
+ ready=true;inspect()
+}
+init().catch(()=>{failure='failed';inspect()})
+</script></body></html>

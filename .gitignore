@@ -85,3 +85,7 @@ id_ed25519*
 /frontend/src/assets/images/
 /frontend/README.md
 /build/README.md
+
+# Python release tools
+__pycache__/
+*.pyc
