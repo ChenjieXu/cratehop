@@ -22,12 +22,13 @@ The [offline example](../examples/images.txt) yields **3 images, 1 duplicate, 0 
 | Manifest rejected | Use UTF-8, one reference per line, up to 1 MiB and 10,000 entries. Put comments on separate lines beginning with `#`. Use lowercase repository paths. Fix every reported line before `send`. Put flags before image names and choose either names or `--file`. |
 | Wrong image or unexpected skip | In `registry.example.org:5000/team/app:v2`, 5000 is the registry port and `v2` is the tag. Set the destination SSH port separately. Both `alpine` and `alpine:` become `alpine:latest`. Digest references such as `app@sha256:…` are unsupported. Tag the intended image locally and check its ID. Skipping compares names and tags only. Disable it to replace a reused tag. |
 | SSH fails | Use `cratehop hosts` to select a unique saved ID. Check the SSH account, port and key path. Encrypted private-key prompts are unsupported. For an unknown or changed server key, stop and verify **Preview key** with the administrator through a separate channel. An explicit fingerprint takes precedence over `~/.ssh/known_hosts`. |
+| `remote inventory unavailable` | No images were sent. Use the same account to run `docker images` on the destination. Check permissions, shell startup output and the 4 MiB output limit, then refresh and retry. Turning off skip can replace existing tags. |
 | SSH works but Docker fails | Check `docker info` on the destination as the same user and confirm Docker is on the noninteractive PATH. Desktop **Test Connection** checks direct access. Only archive mode allows sudo fallback. The account still needs direct write access to the archive directory. |
 
 ### Recover without losing data
 
 - **Interrupted upload.** Check destination disk space and whether Docker already loaded the image before retrying. Streams and ordinary SCP uploads start over. For verified resume, retry with the same account, directory and gzip setting. Reuse requires byte-identical exports. Inspect the exact `.cratehop-<digest>/data.part`, `lock`, `cratehop-*.tar` or `cratehop-*.tar.gz` involved. Never remove a lock while a writer might be active. See [verified resume](architecture.md#verified-resume).
-- **Changes disabled.** Back up `config.yaml` from the [configuration directory](architecture.md#local-storage). Check read permissions and YAML types or restore a known-good copy. Choose **Settings → Reload**, then verify the host list before editing. Keep the original host IDs so saved credentials still match.
+- **Changes disabled.** Back up `config.yaml` from the [configuration directory](architecture.md#local-storage). Check read permissions, ensure the file contains one YAML document and verify field types or restore a known-good copy. Choose **Settings → Reload**, then verify the host list before editing. Keep the original host IDs so saved credentials still match.
 
 ### Report a reproducible bug
 
@@ -53,12 +54,13 @@ cratehop doctor
 | 清单被拒绝 | 使用 UTF-8，每行一个镜像，文件不超过 1 MiB，最多 10,000 条。注释以 `#` 开头并独占一行。仓库路径用小写。修正所有报错行后再发送。命令行参数应放在镜像名前，镜像名与 `--file` 二选一。 |
 | 镜像不对或被跳过 | `registry.example.org:5000/team/app:v2` 中，5000 是镜像仓库端口，`v2` 是标签。目标主机的 SSH 端口单独填写。`alpine` 和 `alpine:` 都会补为 `alpine:latest`。暂不支持 `app@sha256:…` 形式的摘要引用，请先在本地为目标镜像打标签并核对 ID。跳过已有镜像只比较名称与标签，替换同名标签时请关闭此选项。 |
 | SSH 连接失败 | 用 `cratehop hosts` 找到唯一的主机 ID，核对账号、端口和私钥路径。暂不支持交互输入私钥口令。主机密钥未知或变化时先停止连接，使用“预览指纹”，通过独立渠道向管理员核验。手动配置的指纹优先于 `~/.ssh/known_hosts`。 |
+| `remote inventory unavailable` | 本批未发送。用相同账号在目标机执行 `docker images`，检查权限、终端启动时的额外输出，以及清单是否超出 4 MiB。修复后刷新并重试。关闭「跳过已有」可能替换同名标签。 |
 | SSH 正常但 Docker 不可用 | 用同一账号在目标机执行 `docker info`，确认非交互式终端的 PATH 可以找到 Docker。桌面端“测试连接”检查直接访问权限。仅归档模式可尝试 sudo，归档目录仍需当前账号直接可写。 |
 
 ### 中断与配置恢复
 
 - **上传中断。** 重试前检查目标机剩余空间和镜像是否已加载。流式传输与普通 SCP 需要从头开始。启用校验续传后，重试时保持账号、目录与 gzip 设置一致，重新导出的字节完全相同才能复用残片。只检查本次任务对应的 `.cratehop-<digest>/data.part`、`lock`、`cratehop-*.tar` 或 `cratehop-*.tar.gz`。有进程可能仍在写入时不要移除锁。参见[续传机制](architecture.md#verified-resume)。
-- **配置无法保存。** 先备份[配置目录](architecture.md#local-storage)中的 `config.yaml`，检查读取权限和 YAML 字段类型，必要时恢复可用副本。选择“设置 → 重新加载”，核实主机列表后再编辑。保留原主机 ID，确保它与系统凭据库的记录一致。
+- **配置无法保存。** 先备份[配置目录](architecture.md#local-storage)中的 `config.yaml`，检查读取权限和字段类型，确保文件只包含一份 YAML 文档，必要时恢复可用副本。选择“设置 → 重新加载”，核实主机列表后再编辑。保留原主机 ID，确保它与系统凭据库的记录一致。
 
 ### 提交可复现的问题
 

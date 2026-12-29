@@ -2,7 +2,9 @@
 
 **Move Docker images over SSH to a server that cannot reach a registry.** Select images on your workstation, review the destination and load them on a Linux server, NAS or edge device. Stream straight into Docker or resume interrupted archive uploads.
 
-[简体中文](README.zh-CN.md) · [Download the preview](https://github.com/ChenjieXu/cratehop/releases/tag/v0.3.0) · [CLI](docs/cli.md) · [Troubleshooting](docs/troubleshooting.md) · [Architecture](docs/architecture.md) · [Contributing](.github/CONTRIBUTING.md) · [Security](.github/SECURITY.md) · [MIT](LICENSE)
+[简体中文](README.zh-CN.md) · [Download v0.3.0](https://github.com/ChenjieXu/cratehop/releases/tag/v0.3.0) · [CLI](docs/cli.md) · [Troubleshooting](docs/troubleshooting.md) · [Architecture](docs/architecture.md) · [Contributing](.github/CONTRIBUTING.md) · [Security](.github/SECURITY.md) · [MIT](LICENSE)
+
+> **Version note** — In v0.3.0, a failed remote listing can let a transfer continue with **Skip existing** enabled. If you need to preserve remote tags, build the [0.3.1 preview](docs/CHANGELOG.md) from `main`. It stops before sending if the list is unavailable or invalid.
 
 ![CrateHop with four selected images and the destination inventory, using example data](docs/screenshots/dark.png)
 
@@ -65,10 +67,10 @@ Launch the native app under `build/bin`. The first build requires network access
 2. Add a host with its SSH port, username and password or private-key path (absolute or starting with `~/`). Passwords use the system credential store. Encrypted private-key prompts are unsupported.
 3. Verify the server using your OpenSSH `~/.ssh/known_hosts` file or an independently verified SHA256 fingerprint. A configured fingerprint takes precedence. Use **Preview key** while adding or editing a host. Compare the observed fingerprint through an independent channel before confirming. The preview sends no credentials. Unknown and changed keys are rejected before authentication.
 4. Choose **Local images**, type an image reference, or import a plain text file with one name and tag per line. Local discovery merges into the queue without selecting new entries. Manual entries and new items in a confirmed import are selected automatically. A single invalid line blocks the import. Missing local images require registry access from the source.
-5. Search by name or tag and filter by destination status. Select all includes every matching page. Hidden selections also transfer unless you deselect them. Refresh the inventory from the Remote column, review the destination and start the batch. The connection test checks Docker access without sudo. Archive mode accepts an existing writable absolute directory and can remove archives after a successful load.
+5. Search by name or tag and filter by destination status. Select all includes every matching page. Refresh the inventory from the Remote column. Click the selected count to [review the batch](docs/screenshots/review-en.png). The preview opens automatically if the filter hides selected images or **Skip existing** is off. You can remove all hidden selections before confirming. The connection test checks Docker access without sudo. Archive mode accepts an existing writable absolute directory and can remove archives after a successful load.
 6. Check the Tasks view. Pause takes effect at step boundaries. Select unfinished images to prepare a retry, then confirm the destination and start again. History lasts for the current session.
 
-**Skip existing** compares repository and tag against one inventory snapshot per batch. A reused tag can point to different content. Turn skipping off to replace it and check that the local image is current. If inventory listing fails after connection, the batch logs a warning and continues without skipping.
+**Skip existing** compares repository and tag against one inventory snapshot per batch. A reused tag can point to different content. Turn skipping off to replace it and check that the local image is current. Changes made on the server after the check are outside this snapshot.
 
 ## Reuse a saved host from the terminal
 

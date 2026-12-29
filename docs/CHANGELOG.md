@@ -1,5 +1,13 @@
 # Changelog
 
+## CrateHop 0.3.1 preview (unreleased)
+
+- Review the destination and selected images before sending. Hidden selections and possible tag replacement trigger an automatic review. Remove filtered-out images in one click.
+- Stop the batch if **Skip existing** cannot read a complete remote tag list. The preview and transfer use the same rules for registry ports and Docker Hub aliases.
+- Avoid repeating a Docker load after a missing layer error. Keep pause, resume and stop responsive when a log listener reads transfer status.
+- Retain confirmed task outcomes and the correct destination in history when the final status request fails. Reduce work when logging long transfers.
+- Reject ambiguous command-line confirmation and multi-document host configurations before they can cause unwanted transfers or lost settings.
+
 ## [CrateHop 0.3.0 preview](https://github.com/ChenjieXu/cratehop/releases/tag/v0.3.0)
 
 - Plan an image list offline with the desktop sample, the CLI or a single-file browser tool. All three use the same parser, default tags, duplicate detection and physical line numbers.
