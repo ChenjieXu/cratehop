@@ -30,6 +30,7 @@ The [offline example](https://github.com/ChenjieXu/cratehop/blob/main/examples/i
 ### Recover without losing data
 
 - **Interrupted upload.** Check destination disk space and whether Docker already loaded the image before retrying. Streams and ordinary SCP uploads start over. For verified resume, retry with the same account, directory and gzip setting. Reuse requires byte-identical exports. Inspect the exact `.cratehop-<digest>/data.part`, `lock`, `cratehop-*.tar` or `cratehop-*.tar.gz` involved. Never remove a lock while a writer might be active. See [verified resume](architecture.md#verified-resume).
+- **Another window is saving (0.3.1 preview).** Wait for it to finish, then retry. If the configuration changed, use **Settings → Reload** and verify the destination. The local `.config.lock` file can stay after closing the app. The operating system releases the lock on exit. For an invalid host ID, restore a backup containing a distinct nonempty ID for each host. A replacement ID will not find a password stored under the original one.
 - **Changes disabled.** Back up `config.yaml` from the [configuration directory](architecture.md#local-storage). Check read permissions, ensure the file contains one YAML document and verify field types or restore a known-good copy. Choose **Settings → Reload**, then verify the host list before editing. Keep the original host IDs so saved credentials still match.
 
 ### Report a reproducible bug
@@ -66,6 +67,7 @@ cratehop doctor
 ### 中断与配置恢复
 
 - **上传中断。** 重试前检查目标机剩余空间和镜像是否已加载。流式传输与普通 SCP 需要从头开始。启用校验续传后，重试时保持账号、目录与 gzip 设置一致，重新导出的字节完全相同才能复用残片。只检查本次任务对应的 `.cratehop-<digest>/data.part`、`lock`、`cratehop-*.tar` 或 `cratehop-*.tar.gz`。有进程可能仍在写入时不要移除锁。参见[续传机制](architecture.md#verified-resume)。
+- **另一个窗口正在保存（0.3.1 预览版）。** 等待保存完成后重试。如果配置已变化，点「设置 → 重新加载」，再次核对目标。应用退出后，系统会释放锁，无需删除本机的 `.config.lock` 文件。如果提示主机 ID 缺失或重复，请从备份恢复每台主机各自的原始 ID，随意更改会使已保存的密码失去关联。
 - **配置无法保存。** 先备份[配置目录](architecture.md#local-storage)中的 `config.yaml`，检查读取权限和字段类型，确保文件只包含一份 YAML 文档，必要时恢复可用副本。选择“设置 → 重新加载”，核实主机列表后再编辑。保留原主机 ID，确保它与系统凭据库的记录一致。
 
 ### 提交可复现的问题

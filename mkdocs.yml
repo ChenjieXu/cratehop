@@ -7,6 +7,13 @@ edit_uri: edit/main/docs/
 exclude_docs: |
   /requirements.txt
   /planner.html
+  /layout-mockup*.html
+  /使用说明.md
+  /开发指南.md
+  /接口文档.md
+  /架构文档.md
+  /竞品分析.md
+  /设计文档.md
 
 theme:
   name: material

@@ -2,6 +2,11 @@
 
 ## CrateHop 0.3.1 preview (unreleased)
 
+- Keep the destination stable when another host is edited. Require a new choice if a saved destination disappears, and show both endpoints when retrying unfinished images on a different host.
+- Protect host and credential updates across CrateHop windows. Reject stale configuration snapshots as well as blank or duplicate host IDs.
+- Recheck an already uploaded archive after a lost SSH acknowledgement. A matching private file can be loaded without retransmission.
+- Exercise preview, cancel, import, search and selection in native desktop windows on the CI runners.
+
 - Review the destination and selected images before sending. Hidden selections and possible tag replacement trigger an automatic review. Remove filtered-out images in one click.
 - Stop the batch if **Skip existing** cannot read a complete remote tag list. The preview and transfer use the same rules for registry ports and Docker Hub aliases.
 - Avoid repeating a Docker load after a missing layer error. Keep pause, resume and stop responsive when a log listener reads transfer status.

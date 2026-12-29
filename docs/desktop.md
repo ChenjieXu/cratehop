@@ -41,4 +41,8 @@ Allow space for Docker layers in every mode. Archive mode can remove the transfe
 
 Run [`docker image ls --no-trunc`](https://docs.docker.com/reference/cli/docker/image/ls/) on both machines. For your test image, compare the repository, tag and full image ID. A skipped transfer only tells you that the name and tag were present.
 
-If a batch stops, check what loaded before trying again. **Tasks → Select unfinished images** prepares a new selection. Review it and start the next batch when ready. For partial archives and transfer logs, see [recovery](troubleshooting.md#recover-without-losing-data). For repeated transfers, use the same saved host from the [CLI](cli.md).
+If a batch stops, check what loaded before trying again. **Tasks → Select unfinished images** prepares a new selection. In the **0.3.1 source preview**, changing the destination for unfinished images opens a review with the previous and current hosts. Check the account, address and port before confirming. If the task list is incomplete, CrateHop tries to refresh it and keeps your existing selection if results are still missing.
+
+Editing a different host preserves your current selection. If you remove the selected destination, choose another one explicitly. When a second window changes the saved configuration, use **Settings → Reload** before continuing.
+
+For partial archives and transfer logs, see [recovery](troubleshooting.md#recover-without-losing-data). For repeated transfers, use the same saved host from the [CLI](cli.md).
