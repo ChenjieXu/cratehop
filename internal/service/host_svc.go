@@ -53,6 +53,23 @@ func (s *HostService) checkCurrent() error {
 	return s.cfg.CheckCurrent()
 }
 
+// Keep the process lock through persistence, cleanup and any rollback.
+// Always acquire the in-memory mutex before opening the profile lock.
+func (s *HostService) beginWrite() (func(), error) {
+	s.mu.Lock()
+	if s.loadErr != nil {
+		err := s.loadErr
+		s.mu.Unlock()
+		return nil, err
+	}
+	release, err := s.cfg.Lock(true)
+	if err != nil {
+		s.mu.Unlock()
+		return nil, err
+	}
+	return func() { release(); s.mu.Unlock() }, nil
+}
+
 // Publish a new host list only after the replacement config is durable.
 func (s *HostService) persist(hosts []models.Host) error {
 	next := *s.cfg
@@ -74,11 +91,11 @@ func (s *HostService) AddHost(host models.Host) (models.Host, error) {
 func (s *HostService) UpdateHost(host models.Host) error { return s.put(host, false) }
 
 func (s *HostService) put(host models.Host, add bool) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if err := s.checkCurrent(); err != nil {
+	release, err := s.beginWrite()
+	if err != nil {
 		return err
 	}
+	defer release()
 	hosts := slices.Clone(s.cfg.Hosts)
 	idx := slices.IndexFunc(hosts, func(h models.Host) bool { return h.ID == host.ID })
 	if add {
@@ -146,11 +163,11 @@ func (s *HostService) removeSecret(id string) {
 }
 
 func (s *HostService) DeleteHost(id string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if err := s.checkCurrent(); err != nil {
+	release, err := s.beginWrite()
+	if err != nil {
 		return err
 	}
+	defer release()
 	hosts := slices.Clone(s.cfg.Hosts)
 	for i, h := range hosts {
 		if h.ID == id {
@@ -202,11 +219,11 @@ func (s *HostService) UpdateSettings(timeout int, level string) error {
 	if !ok {
 		return fmt.Errorf("unknown log level")
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if err := s.checkCurrent(); err != nil {
+	release, err := s.beginWrite()
+	if err != nil {
 		return err
 	}
+	defer release()
 	next := *s.cfg
 	next.SSH.TimeoutSeconds = timeout
 	next.Logging.Level = level

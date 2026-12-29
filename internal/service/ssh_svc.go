@@ -49,6 +49,11 @@ func (s *SSHService) resolveHost(hostID string) (*models.Host, error) {
 		}
 		host.Password = ""
 		if host.AuthMethod == "password" {
+			release, err := s.hosts.cfg.Lock(false)
+			if err != nil {
+				return nil, err
+			}
+			defer release()
 			password, err := config.GetPassword(host.ID)
 			if err != nil {
 				return nil, err
