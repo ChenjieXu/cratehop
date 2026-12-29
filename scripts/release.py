@@ -17,6 +17,11 @@ else:
     import notices, planner
 
 ROOT = Path(__file__).resolve().parents[1]
+CLI_FILES = (
+    "examples/images.txt", "examples/invalid.txt",
+    "docs/cli.md", "docs/architecture.md", "docs/troubleshooting.md",
+    ".github/SECURITY.md", ".github/ISSUE_TEMPLATE/bug_report.md",
+)
 TARGET = r"(darwin|windows|linux)-(arm64|amd64)"
 VERSION = r"[0-9]+\.[0-9]+\.[0-9]+"
 
@@ -35,7 +40,7 @@ def source_version():
     cli = (ROOT / "internal/version/version.go").read_text(encoding="utf-8")
     if not re.search(r'^const Version = "' + re.escape(v) + '"$', cli, re.MULTILINE):
         raise ValueError("CLI and desktop versions must match")
-    changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+    changelog = (ROOT / "docs/CHANGELOG.md").read_text(encoding="utf-8")
     heading = next((s for s in changelog.splitlines() if s.startswith("## ")), "")
     if not re.search(r"\b" + re.escape(v) + r"\b", heading):
         raise ValueError("Changelog must start with the candidate version")
@@ -169,9 +174,7 @@ def prepare(folder, cli_only):
             "./cmd/cratehop", env=dict(os.environ, CGO_ENABLED="0"))
         if (system, arch) == (host, cpu) and run(str(binary), "version") != v:
             raise ValueError("CLI version mismatch")
-        files = [(binary, exe)] + [(ROOT / p, p) for p in ("examples/images.txt", "examples/invalid.txt",
-                  "docs/cli.md", "docs/architecture.md", "docs/troubleshooting.md",
-                  "SECURITY.md", ".github/ISSUE_TEMPLATE/bug_report.md")]
+        files = [(binary, exe)] + [(ROOT / p, p) for p in CLI_FILES]
         archive(packages["cli"], files, notices.generate_cli(ROOT))
         if not cli_only:
             terms = notices.generate(ROOT)

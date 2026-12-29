@@ -13,20 +13,20 @@ make setup
 make check release-check build
 ```
 
-Make sure the Go binary directory is on your PATH. Resolve any missing native build tools reported by Wails. [CI](.github/workflows/ci.yml) uses the WebKitGTK 4.1 development headers on Ubuntu 24.04. For WebKitGTK 4.0, run `make build WAILS_FLAGS=`.
+Make sure the Go binary directory is on your PATH. Resolve any missing native build tools reported by Wails. [CI](workflows/ci.yml) uses the WebKitGTK 4.1 development headers on Ubuntu 24.04. For WebKitGTK 4.0, run `make build WAILS_FLAGS=`.
 
 | Target | Purpose |
 | --- | --- |
 | `make cli` | Build the terminal program in `build/bin/cli/` using Go alone. |
 | `make planner` | Build the offline HTML from the same parser and the sample text files. |
 | `make release-check` | Test package validation, third-party notices and agreement between the native and browser planners. |
-| `make candidate` | Rebuild and verify a complete native candidate from a clean checkout after setup. See [RELEASING.md](RELEASING.md). |
+| `make candidate` | Rebuild and verify a complete native candidate from a clean checkout after setup. See [RELEASING.md](../docs/RELEASING.md). |
 | `make setup` | Download Go modules and install the locked npm dependency tree. This replaces `frontend/node_modules`. |
 | `make bindings` | Create the Go embed input and regenerate the Wails runtime and types. |
 | `make frontend` | Generate bindings, type-check Vue and build production assets. |
 | `make check` | Build frontend assets, check Go formatting and module integrity, run vet, Go tests and Vitest. |
 | `make race` | Run Go tests with the race detector on a supported native toolchain. |
-| `make live` | Optional [local Docker round trip](docs/architecture.md#verification). Requires an explicit Unix socket, the Docker CLI, a POSIX host and race detector support. |
+| `make live` | Optional [local Docker round trip](../docs/architecture.md#verification). Requires an explicit Unix socket, the Docker CLI, a POSIX host and race detector support. |
 | `make build` | Build the native application in `build/bin/`. |
 
 ### Without Make
@@ -52,7 +52,7 @@ npm test
 npm run build
 cd ..
 go vet ./...
-go vet -tags docker_e2e ./transfer
+go vet -tags docker_e2e ./internal/transfer
 GOOS=js GOARCH=wasm go vet ./cmd/planner
 go test ./...
 python3 -B scripts/release.py check
@@ -80,7 +80,7 @@ Tested: Frontend store regression tests
 Not-tested: Live SSH transfer
 ```
 
-Open a pull request with the test results and any remaining risks. Keep review comments specific and respectful. Contributions are covered by the [MIT license](LICENSE).
+Open a pull request with the test results and any remaining risks. Keep review comments specific and respectful. Contributions are covered by the [MIT license](../LICENSE).
 
 ## Before making a release public
 
@@ -90,4 +90,4 @@ Open a pull request with the test results and any remaining risks. Keep review c
 - [ ] Launch each advertised package and exercise host verification, transfer, remote skip, cancellation and failure recovery with disposable test data.
 - [ ] Verify checksums and document signing or notarization status. Report known limitations and publish only packages explicitly approved for distribution.
 
-A manual [CI](.github/workflows/ci.yml) run can store verified packages as workflow artifacts. See [the release checklist](RELEASING.md) before distributing anything.
+A manual [CI](workflows/ci.yml) run can store verified packages as workflow artifacts. See [the release checklist](../docs/RELEASING.md) before distributing anything.

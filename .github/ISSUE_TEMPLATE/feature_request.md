@@ -10,4 +10,4 @@ title: "[Feature] "
 
 ### Alternatives or constraints / 替代方案或限制
 
-<!-- Use fictional host and image names. Keep security findings private per SECURITY.md. -->
+<!-- Use fictional host and image names. Keep security findings private per .github/SECURITY.md. -->

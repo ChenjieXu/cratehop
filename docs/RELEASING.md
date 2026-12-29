@@ -4,13 +4,13 @@ The build produces local preview packages. Publication is a separate maintainer 
 
 ## Prepare the tree
 
-1. Update `internal/version/version.go`, `wails.json`, `frontend/package.json` and both version fields at the root of the npm lock together. Start [CHANGELOG.md](CHANGELOG.md) with the candidate version. Review the [compatibility notes](README.md#compatibility).
-2. Run `make release-check` with Go 1.24+, Python 3.10+ and Node 22.12+. This exercises the actual CLI and WebAssembly parser on matching inputs. Review [third-party notices](scripts/notices.py) when dependency versions change. The [upstream MIT notice](https://github.com/vuejs/vue-devtools/blob/v6.6.4/LICENSE) for `@vue/devtools-api` is restricted to the locked 6.6.4 archive. Check attribution again on upgrades.
+1. Update `internal/version/version.go`, `wails.json`, `frontend/package.json` and both version fields at the root of the npm lock together. Start [CHANGELOG.md](CHANGELOG.md) with the candidate version. Review the [compatibility notes](../README.md#compatibility).
+2. Run `make release-check` with Go 1.24+, Python 3.10+ and Node 22.12+. This exercises the actual CLI and WebAssembly parser on matching inputs. Review [third-party notices](../scripts/notices.py) when dependency versions change. The [upstream MIT notice](https://github.com/vuejs/vue-devtools/blob/v6.6.4/LICENSE) for `@vue/devtools-api` is restricted to the locked 6.6.4 archive. Check attribution again on upgrades.
 3. Commit the reviewed changes. Use a **fresh checkout** of that commit with no local configuration, vendored overrides or unreleased assets. Record `git rev-parse HEAD`. The prepare command requires Git metadata and an unused output path. An extracted source ZIP supports builds and tests but cannot attest a Git revision.
 
 ## Prepare a native candidate
 
-Follow [the platform setup](CONTRIBUTING.md) first. The initial install needs network access. From a clean checkout, run the following commands in order.
+Follow [the platform setup](../.github/CONTRIBUTING.md) first. The initial install needs network access. From a clean checkout, run the following commands in order.
 
 ```sh
 make setup
@@ -44,9 +44,9 @@ Use `darwin`, `linux` or `windows` with `amd64` or `arm64`. Desktop builds run o
 
 ## Verify before publication
 
-- Rebuild from the extracted source outside the original checkout. Run the [CLI examples](docs/cli.md) on both the source build and packaged CLI. Check the sample, malformed list, exit status, saved-host lookup and cancellation.
+- Rebuild from the extracted source outside the original checkout. Run the [CLI examples](cli.md) on both the source build and packaged CLI. Check the sample, malformed list, exit status, saved-host lookup and cancellation.
 - Launch the packaged desktop, switch languages and themes, import a list and compare the copied selection with the planner's download. Use synthetic data for screenshots.
-- Follow [the Docker and SSH verification procedure](docs/architecture.md#verification) on disposable hosts. Include interrupted resume, failed host identity checks, skip behavior and post-load cleanup. Record exactly which systems ran the tests.
-- Inspect archives and repository history for credentials, personal data and machine-specific paths. Review the [security policy](SECURITY.md), owner, support contact, license, artifact signing and release notes. If signing changes any bytes, generate and verify a fresh set of evidence for those final artifacts.
+- Follow [the Docker and SSH verification procedure](architecture.md#verification) on disposable hosts. Include interrupted resume, failed host identity checks, skip behavior and post-load cleanup. Record exactly which systems ran the tests.
+- Inspect archives and repository history for credentials, personal data and machine-specific paths. Review the [security policy](../.github/SECURITY.md), owner, support contact, license, artifact signing and release notes. If signing changes any bytes, generate and verify a fresh set of evidence for those final artifacts.
 
-On GitHub, [CI](.github/workflows/ci.yml) runs checks and builds on three host systems. Manual dispatch can request `prepare_candidate` to upload review artifacts for 14 days. A separate `live_docker` option runs the Linux local-engine check. The workflow has read-only repository permissions and creates no release, tag or deployment.
+On GitHub, [CI](../.github/workflows/ci.yml) runs checks and builds on three host systems. Manual dispatch can request `prepare_candidate` to upload review artifacts for 14 days. A separate `live_docker` option runs the Linux local-engine check. The workflow has read-only repository permissions and creates no release, tag or deployment.

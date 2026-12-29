@@ -4,7 +4,7 @@ about: Describe reproducible behavior / 描述可复现的问题
 title: "[Bug] "
 ---
 
-<!-- For vulnerabilities, use SECURITY.md privately. Redact all credentials, host details and private image names. -->
+<!-- For vulnerabilities, use .github/SECURITY.md privately. Redact all credentials, host details and private image names. -->
 
 ### Environment / 环境
 

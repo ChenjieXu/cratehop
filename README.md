@@ -2,13 +2,13 @@
 
 **Move Docker images over SSH to a server that cannot reach a registry.** Select images on your workstation, review the destination and load them on a Linux server, NAS or edge device. Stream straight into Docker or resume interrupted archive uploads.
 
-[简体中文](README.zh-CN.md) · [Download the preview](https://github.com/ChenjieXu/cratehop/releases/tag/v0.3.0) · [CLI](docs/cli.md) · [Troubleshooting](docs/troubleshooting.md) · [Architecture](docs/architecture.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [MIT](LICENSE)
+[简体中文](README.zh-CN.md) · [Download the preview](https://github.com/ChenjieXu/cratehop/releases/tag/v0.3.0) · [CLI](docs/cli.md) · [Troubleshooting](docs/troubleshooting.md) · [Architecture](docs/architecture.md) · [Contributing](.github/CONTRIBUTING.md) · [Security](.github/SECURITY.md) · [MIT](LICENSE)
 
 ![CrateHop with four selected images and the destination inventory, using example data](docs/screenshots/dark.png)
 
 ## Try it without a Docker daemon
 
-**[Download the offline planner](https://github.com/ChenjieXu/cratehop/releases/download/v0.3.0/CrateHop-0.3.0-planner.html)** · [What changed](CHANGELOG.md) · [Build and verify packages](RELEASING.md)
+**[Download the offline planner](https://github.com/ChenjieXu/cratehop/releases/download/v0.3.0/CrateHop-0.3.0-planner.html)** · [What changed](docs/CHANGELOG.md) · [Build and verify packages](docs/RELEASING.md)
 
 | Start with | What to try |
 | --- | --- |
@@ -46,7 +46,7 @@ Both modes need room for Docker layers. Stopping a transfer can leave an archive
 
 ## Build a development copy
 
-Use Go 1.24+, Node.js 22.12+, npm, GNU Make and a POSIX shell. Install the native prerequisites reported by Wails. See [platform notes](CONTRIBUTING.md) for Windows and Linux.
+Use Go 1.24+, Node.js 22.12+, npm, GNU Make and a POSIX shell. Install the native prerequisites reported by Wails. See [platform notes](.github/CONTRIBUTING.md) for Windows and Linux.
 
 ```sh
 go install github.com/wailsapp/wails/v2/cmd/wails@v2.11.0
@@ -56,6 +56,8 @@ make check build
 ```
 
 Launch the native app under `build/bin`. The first build requires network access. Generated bindings and frontend assets are rebuilt from source.
+
+**Source layout.** The desktop starts in `main.go` and `app.go`, with the Vue interface in `frontend/src/`. The CLI and browser planner start in `cmd/`. Shared Go packages live in `internal/`. See [architecture](docs/architecture.md) for package responsibilities.
 
 ## First transfer
 

@@ -31,7 +31,7 @@ The [offline example](../examples/images.txt) yields **3 images, 1 duplicate, 0 
 
 ### Report a reproducible bug
 
-Use the [bug template](../.github/ISSUE_TEMPLATE/bug_report.md). Include the version, OS/CPU, Docker versions, mode and options, last stage, exit code, expected and actual results. Reduce the input to one synthetic example and include only a redacted error excerpt. Keep real hosts, registry names, configuration, keys, archives and full logs private. Follow [SECURITY.md](../SECURITY.md) for vulnerabilities.
+Use the [bug template](../.github/ISSUE_TEMPLATE/bug_report.md). Include the version, OS/CPU, Docker versions, mode and options, last stage, exit code, expected and actual results. Reduce the input to one synthetic example and include only a redacted error excerpt. Keep real hosts, registry names, configuration, keys, archives and full logs private. Follow [SECURITY.md](../.github/SECURITY.md) for vulnerabilities.
 
 ## 简体中文
 
@@ -62,4 +62,4 @@ cratehop doctor
 
 ### 提交可复现的问题
 
-使用[问题模板](../.github/ISSUE_TEMPLATE/bug_report.md)，注明版本、系统与 CPU 架构、两端 Docker 版本、传输模式和选项、最后阶段、退出码、预期及实际结果。尽量用一条虚构镜像引用复现，只附脱敏错误片段。请勿公开真实主机、私有仓库名、配置、密钥、归档或完整日志。安全问题请按 [SECURITY.md](../SECURITY.md) 私下报告。
+使用[问题模板](../.github/ISSUE_TEMPLATE/bug_report.md)，注明版本、系统与 CPU 架构、两端 Docker 版本、传输模式和选项、最后阶段、退出码、预期及实际结果。尽量用一条虚构镜像引用复现，只附脱敏错误片段。请勿公开真实主机、私有仓库名、配置、密钥、归档或完整日志。安全问题请按 [SECURITY.md](../.github/SECURITY.md) 私下报告。

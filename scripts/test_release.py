@@ -1,3 +1,5 @@
+import posixpath
+import re
 import tempfile
 import unittest
 import zipfile
@@ -7,6 +9,12 @@ if __package__:
     from . import release
 else:
     import release
+
+
+def local_links(document):
+    for url in re.findall(r'\]\(([^)]+)\)', document.read_text(encoding="utf-8")):
+        if "://" not in url and not url.startswith("#"):
+            yield url.split("#")[0]
 
 
 class CandidateTests(unittest.TestCase):
@@ -65,7 +73,7 @@ class CandidateTests(unittest.TestCase):
     def test_reject_stale_cli_version_even_when_cross_compiling(self):
         from unittest.mock import patch
         import shutil
-        for f in ("wails.json", "frontend/package.json", "frontend/package-lock.json", "CHANGELOG.md"):
+        for f in ("wails.json", "frontend/package.json", "frontend/package-lock.json", "docs/CHANGELOG.md"):
             (self.folder / f).parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(release.ROOT / f, self.folder / f)
         (self.folder / "internal/version").mkdir(parents=True)
@@ -78,14 +86,27 @@ class CandidateTests(unittest.TestCase):
         self.assertFalse(any(p.startswith("github.com/wailsapp/") for p in deps.splitlines()))
 
     def test_document_links_resolve(self):
-        import re
-        files = [*release.ROOT.glob("*.md"), *release.ROOT.glob("docs/*.md")]
-        for document in files:
-            for url in re.findall(r'\]\(([^)]+)\)', document.read_text(encoding="utf-8")):
-                if "://" in url or url.startswith("#"):
-                    continue
-                path = document.parent / url.split("#")[0]
-                self.assertTrue(path.is_file(), f"Broken link in {document.name}: {url}")
+        # A developer checkout may also contain private, ignored working notes.
+        if (release.ROOT / ".git").exists():
+            names = release.run("git", "ls-files", "-z", "--", "*.md").split("\0")
+            documents = [release.ROOT / name for name in names if name]
+        else:
+            # An extracted source ZIP has no Git metadata.
+            documents = [p for pattern in ("README*.md", "docs/*.md", ".github/**/*.md")
+                         for p in release.ROOT.glob(pattern)]
+        for document in documents:
+            for url in local_links(document):
+                self.assertTrue((document.parent / url).is_file(),
+                                f"Broken link in {document.name}: {url}")
+
+    def test_cli_manuals_are_self_contained(self):
+        for name in release.CLI_FILES:
+            document = release.ROOT / name
+            self.assertTrue(document.is_file(), name)
+            if name.endswith(".md"):
+                for url in local_links(document):
+                    path = posixpath.normpath(posixpath.join(posixpath.dirname(name), url))
+                    self.assertIn(path, (*release.CLI_FILES, "LICENSE"), name)
 
     def test_macos_bundle_uses_wails_xml_header_and_matching_version(self):
         header = (release.ROOT / "build/darwin/Info.plist").read_bytes().splitlines()[0]

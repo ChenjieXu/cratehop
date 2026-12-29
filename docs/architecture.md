@@ -10,10 +10,14 @@ The desktop shell is Wails v2. Vue and Pinia keep view state and consume progres
 | cmd/cratehop | Offline plans, local Docker checks, saved hosts and explicitly confirmed sends |
 | cmd/planner | WebAssembly entry point with no Docker, SSH or credential access |
 | internal/parser | Image references, deduplication and manifest diagnostics |
-| service | Batch validation before credential resolution, host snapshots, keyring access and options |
-| transfer | Batch scheduling, progress, pause, cancellation and mode selection |
-| docker | Docker API filtering, streamed pull errors and export |
-| ssh | Server identity, SSH sessions and SCP acknowledgements |
+| internal/service | Batch validation before credential resolution, host snapshots and options |
+| internal/config | Configuration files and system keyring access |
+| internal/models | Host, image, manifest and task data |
+| internal/events | Progress events and desktop event delivery |
+| internal/logger | Log collection and output |
+| internal/transfer | Batch scheduling, progress, pause, cancellation and mode selection |
+| internal/docker | Docker API filtering, streamed pull errors and export |
+| internal/ssh | Server identity, SSH sessions and SCP acknowledgements |
 | frontend/src/stores | Task ID indexing, stale response rejection and session history |
 
 One manager accepts a single batch at a time. Workers share an immutable remote inventory. The desktop and CLI share a limit of ten workers. Individual progress events change only one contribution to the batch average. Completion performs a full reconciliation. A failed task contributes zero. A skipped image contributes 100 percent.
@@ -33,7 +37,7 @@ Requirements include a POSIX shell, standard file utilities, GNU/Linux or Darwin
 
 ## Verification
 
-Run `make setup check race build` on a toolchain supporting Go's race detector. Run `go test -run TestStreamOverLoopback -race ./transfer` for the cross-package path. Run `go test -run '^$' -bench BenchmarkBatchProgress -benchmem ./transfer` to compare aggregate updates with full scans. This benchmark excludes network, disk, locks and rendering.
+Run `make setup check race build` on a toolchain supporting Go's race detector. Run `go test -run TestStreamOverLoopback -race ./internal/transfer` for the cross-package path. Run `go test -run '^$' -bench BenchmarkBatchProgress -benchmem ./internal/transfer` to compare aggregate updates with full scans. This benchmark excludes network, disk, locks and rendering.
 
 The loopback test exercises the Docker SDK, gzip, pipe, SSH host-key verification, command negotiation and byte-for-byte recovery. The Docker HTTP endpoint and the receiver implementing docker load are fixtures. The tests do not establish compatibility with a specific real daemon, registry, keychain, SSH server or OS. The CI matrix builds desktop targets without releasing them.
 
