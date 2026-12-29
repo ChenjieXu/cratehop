@@ -1,10 +1,33 @@
-# CrateHop
+# <img src="frontend/src/assets/mark.svg" width="36" alt=""> CrateHop
 
-**Move Docker images from your workstation to a remote Docker host over SSH.** The destination needs no registry connection. Choose an archive you can keep, or stream directly into Docker when temporary disk space is tight.
+**Move Docker images over SSH to a server that cannot reach a registry.** Select images on your workstation, review the destination and load them on a Linux server, NAS or edge device. Stream straight into Docker or resume interrupted archive uploads.
 
-[简体中文](README.zh-CN.md) · [Architecture](docs/architecture.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [MIT](LICENSE)
+[简体中文](README.zh-CN.md) · [CLI](docs/cli.md) · [Troubleshooting](docs/troubleshooting.md) · [Architecture](docs/architecture.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [MIT](LICENSE)
 
-![CrateHop in dark mode with example hosts and a six-image queue](docs/screenshots/dark.png)
+![CrateHop with four selected images and the destination inventory, using example data](docs/screenshots/dark.png)
+
+## Try it without a Docker daemon
+
+**Source preview** · [What changed](CHANGELOG.md) · [Build and verify packages](RELEASING.md)
+
+| Start with | What to try |
+| --- | --- |
+| Desktop | Choose **Preview sample list** in an empty queue. Review the changes, then confirm or press Esc. |
+| CLI | Build with Go 1.24+ and run the example below. No GUI toolchain required. |
+| [Browser planner](docs/screenshots/planner.png) | Run `make planner` with Go and Python 3.10+. Open `build/bin/CrateHop-planner.html` locally. Paste a list or open a UTF-8 file, then download the cleaned list. |
+
+```sh
+go build -o cratehop ./cmd/cratehop
+./cratehop plan --file examples/images.txt --json
+```
+
+```json
+{"images":["nginx:1.27-alpine","redis:7.4","alpine:latest"],"duplicates":1,"issues":[]}
+```
+
+The first build may download dependencies. The [sample](examples/images.txt) has two names for the same nginx tag. The parser keeps the first and supplies `latest` for alpine. Repeat the command with [invalid.txt](examples/invalid.txt) to see errors on lines 3 and 4 and exit code 2. No image is pulled or transferred by `plan`.
+
+Use one reference per line, up to 1 MiB and 10,000 entries. Blank lines and full-line `#` comments are ignored. Supply tags instead of digest references. All three interfaces use the same Go parser. The browser tool runs its WebAssembly build locally and makes no network requests.
 
 ## Choose a transfer mode
 
@@ -23,7 +46,7 @@ Both modes need room for Docker layers. Stopping a transfer can leave an archive
 
 ## Build a development copy
 
-This is a pre-release source tree. Use Go 1.24+, Node.js 22.12+, npm, GNU Make and a POSIX shell. Install the native prerequisites reported by Wails. See [platform notes](CONTRIBUTING.md) for Windows and Linux.
+Use Go 1.24+, Node.js 22.12+, npm, GNU Make and a POSIX shell. Install the native prerequisites reported by Wails. See [platform notes](CONTRIBUTING.md) for Windows and Linux.
 
 ```sh
 go install github.com/wailsapp/wails/v2/cmd/wails@v2.11.0
@@ -39,11 +62,15 @@ Launch the native app under `build/bin`. The first build requires network access
 1. Start your local Docker engine. For a first test, use an existing small image and a disposable destination with a compatible CPU architecture.
 2. Add a host with its SSH port, username and password or private-key path (absolute or starting with `~/`). Passwords use the system credential store. Encrypted private-key prompts are unsupported.
 3. Verify the server using your OpenSSH `~/.ssh/known_hosts` file or an independently verified SHA256 fingerprint. A configured fingerprint takes precedence. Use **Preview key** while adding or editing a host. Compare the observed fingerprint through an independent channel before confirming. The preview sends no credentials. Unknown and changed keys are rejected before authentication.
-4. Choose **Local images**, type an image reference, or import a plain text file with one name and tag per line. Local discovery merges into the queue without selecting new entries. Manual entries are selected automatically. Missing local images require registry access from the source.
+4. Choose **Local images**, type an image reference, or import a plain text file with one name and tag per line. Local discovery merges into the queue without selecting new entries. Manual entries and new items in a confirmed import are selected automatically. A single invalid line blocks the import. Missing local images require registry access from the source.
 5. Search by name or tag and filter by destination status. Select all includes every matching page. Hidden selections also transfer unless you deselect them. Refresh the inventory from the Remote column, review the destination and start the batch. The connection test checks Docker access without sudo. Archive mode accepts an existing writable absolute directory and can remove archives after a successful load.
 6. Check the Tasks view. Pause takes effect at step boundaries. Select unfinished images to prepare a retry, then confirm the destination and start again. History lasts for the current session.
 
 **Skip existing** compares repository and tag against one inventory snapshot per batch. A reused tag can point to different content. Turn skipping off to replace it and check that the local image is current. If inventory listing fails after connection, the batch logs a warning and continues without skipping.
+
+## Reuse a saved host from the terminal
+
+Run `./cratehop doctor` for a local Docker ping and `./cratehop hosts` to find a saved destination. Review `./cratehop send --help` before sending. The [CLI guide](docs/cli.md) covers confirmation, exit codes and cancellation. Loading may replace remote tags. In the CLI, skipping existing tags requires `--skip-existing`.
 
 ## Compatibility
 

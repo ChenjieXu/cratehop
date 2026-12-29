@@ -1,5 +1,8 @@
 # Run from the repository root with GNU Make and a POSIX shell.
-.PHONY: setup bindings frontend check race build live
+.PHONY: setup bindings frontend check race build live cli planner release-check candidate
+
+PYTHON ?= python3
+CANDIDATE_DIR ?= build/bin/candidate
 
 GOOS_HOST := $(shell go env GOHOSTOS)
 ifeq ($(GOOS_HOST),darwin)
@@ -24,11 +27,12 @@ frontend: bindings
 	cd frontend && npm run build
 
 check: frontend
-	@unformatted=$$(gofmt -l *.go */*.go internal/*/*.go) || exit 1; \
+	@unformatted=$$(gofmt -l *.go */*.go internal/*/*.go cmd/*/*.go) || exit 1; \
 	if [ -n "$$unformatted" ]; then echo "$$unformatted"; exit 1; fi
 	go mod verify
 	go vet ./...
 	go vet -tags docker_e2e ./transfer
+	GOOS=js GOARCH=wasm go vet ./cmd/planner
 	go test ./...
 	cd frontend && npm test
 
@@ -47,3 +51,18 @@ build: frontend
 live:
 	@case "$$DOCKER_HOST" in unix:///*) ;; *) echo "Set DOCKER_HOST to a local unix:/// socket"; exit 1;; esac
 	CRATEHOP_LIVE_DOCKER=1 go test -race -tags docker_e2e ./transfer -run '^TestLiveDocker$$' -count=1 -timeout 3m -v
+
+# CLI and offline preview can each be built without the desktop frontend.
+cli:
+	go build -trimpath -o build/bin/cli/cratehop$(shell go env GOEXE) ./cmd/cratehop
+
+planner:
+	$(PYTHON) -B scripts/planner.py --output build/bin/CrateHop-planner.html
+
+release-check:
+	$(PYTHON) -B scripts/release.py check
+	$(PYTHON) -B -m unittest discover -s scripts -p 'test_*.py'
+
+# From a clean checkout after setup. Produces local files only.
+candidate: check race release-check
+	$(PYTHON) -B scripts/release.py prepare --output "$(CANDIDATE_DIR)"

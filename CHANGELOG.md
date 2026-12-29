@@ -1,6 +1,13 @@
 # Changelog
 
-## Unreleased · CrateHop 0.2.0 preview
+## Unreleased · CrateHop 0.3.0 preview
+
+- Plan an image list offline with the desktop sample, the CLI or a single-file browser tool. All three use the same parser, default tags, duplicate detection and physical line numbers.
+- Review before import, reject an entire invalid batch and copy selected references for reuse.
+- Diagnose a local Docker endpoint with `doctor` or use `send` with a verified saved host and explicit confirmation.
+- Prepare native candidates with generated notices, version checks, bundled examples, release metadata and SHA-256 checksums.
+
+## CrateHop 0.2.0 preview
 
 - Resume interrupted archive uploads after checking the remote prefix and verify the complete file before loading. This is opt-in and requires remote checksum tools.
 - Catch truncated Docker exports and daemon errors. Recognize tagged images on registries with ports and a local Docker Desktop socket on macOS.

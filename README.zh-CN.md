@@ -1,10 +1,40 @@
-# CrateHop
+# <img src="frontend/src/assets/mark.svg" width="36" alt=""> CrateHop
 
-将本机 Docker 镜像通过 SSH 传到远端并加载，目标服务器无需访问镜像仓库。适合内网服务器、边缘设备和 NAS。
+**通过 SSH 把工作站上的 Docker 镜像传到内网服务器、NAS 或边缘设备。** 目标主机无需访问镜像仓库。可以直接写入远端 Docker，也可以先传归档，在网络中断后接着上传。
 
-[English](README.md) · [架构与验证](docs/architecture.md) · [贡献指南](CONTRIBUTING.md) · [安全反馈](SECURITY.md) · [MIT 许可](LICENSE)
+[English](README.md) · [命令行](docs/cli.md) · [故障排查](docs/troubleshooting.md#简体中文) · [架构与验证](docs/architecture.md) · [贡献指南](CONTRIBUTING.md) · [安全反馈](SECURITY.md) · [MIT 许可](LICENSE)
 
-![CrateHop 浅色界面，使用示例数据](docs/screenshots/queue.png)
+![CrateHop 镜像队列与远端标签对照，使用示例主机和镜像](docs/screenshots/queue.png)
+
+## 不启动 Docker 也能试用
+
+**源码预览版** · [版本记录](CHANGELOG.md) · [构建与校验发布包](RELEASING.md)
+
+| 入口 | 第一次可以这样试 |
+| --- | --- |
+| 桌面应用 | 空队列点「预览示例清单」，检查新增项和重复项。确认后才会加入队列，按 Esc 取消。 |
+| 命令行 | 只需 Go 1.24 或更新版本。在源码根目录运行下面两条命令。 |
+| [离线网页](docs/screenshots/planner.png) | 安装 Go 和 Python 3.10 或更新版本，执行 `make planner`，用浏览器打开 `build/bin/CrateHop-planner.html`。可直接粘贴、修改或下载清单。 |
+
+```sh
+go build -o cratehop ./cmd/cratehop
+./cratehop plan --file examples/images.txt --json
+```
+
+```json
+{"images":["nginx:1.27-alpine","redis:7.4","alpine:latest"],"duplicates":1,"issues":[]}
+```
+
+首次构建可能需要联网下载依赖。[示例文件](examples/images.txt)中两种写法指向同一个 nginx 标签，去重后保留三条，alpine 自动补上 `latest`。把文件名换成 [invalid.txt](examples/invalid.txt)，会看到第 3、4 行报错，退出码为 2。`plan` 只检查清单格式，不会拉取或传输镜像。
+
+三种入口共用 Go 解析器。清单使用 UTF-8，每行一个镜像，最多 1 MiB、10,000 条。空行和以 `#` 开头的整行注释会被忽略。暂不支持摘要引用。离线网页内嵌 WebAssembly，打开后在本机处理，操作过程中无需联网。
+
+<details>
+<summary>查看桌面导入预览</summary>
+
+![导入前可检查新增项、重复项、已有项和错误行](docs/screenshots/preview.png)
+
+</details>
 
 ## 如何选择模式
 
@@ -34,11 +64,15 @@ make check build
 1. 启动本机 Docker 引擎，选择一张适配目标 CPU 架构的小镜像进行验证。
 2. 添加目标主机，填写 SSH 地址、端口、用户和密码或私钥路径（绝对路径或以 `~/` 开头）。密码交给系统凭据库保存。暂不支持输入私钥解密口令。
 3. 默认读取 `~/.ssh/known_hosts`，显式填写的 SHA256 主机指纹优先。新增或编辑主机时，可点「预览指纹」。预览只用地址与端口。请通过服务器控制台或管理员独立核对后再确认填入。遇到指纹变化请先查明原因。
-4. 通过“本地镜像”合并清单，或直接输入名称和标签。文本导入每行一个镜像。手工添加和导入的条目默认选中，本地扫描新增的条目需自行选择。缺失的镜像会尝试在本机拉取。
+4. 通过“本地镜像”合并清单，或直接输入名称和标签。文本导入前先核对预览，存在错误行时整批暂停导入。手工添加和导入的条目默认选中，本地扫描新增的条目需自行选择。缺失的镜像会尝试在本机拉取。
 5. 按名称、标签或远端状态筛选。表头全选覆盖所有匹配页面，被筛选隐藏的已选项也会传输。点「远程」旁的刷新图标更新清单，确认目标和选择范围后开始传输。归档目录必须已存在、可写且为绝对路径。“测试连接”不会请求 sudo。流式模式无法使用 sudo，两种模式都需要为 Docker 镜像层预留磁盘空间。
 6. 在任务页查看进度。暂停在步骤之间生效。停止后可选中未完成项，复核目标并重新传输。历史记录仅保留在当前会话中。
 
 “跳过已有”按每批开始时的仓库名和标签判断，不比较摘要。SSH 连接成功后若清单查询失败，程序会记录警告并继续传输。中断时远端可能保留部分归档或仍在加载。
+
+## 在终端复用已保存的主机
+
+运行 `./cratehop doctor` 检查本机 Docker 连接，`./cratehop hosts` 查看主机 ID 和显示名称。`./cratehop send --help` 列出传输参数。发送需显式指定 `--yes`。命令行默认会加载同名标签，可能覆盖远端的旧标签。需要跳过已有项时加 `--skip-existing`。取消方式和退出码见[命令行手册](docs/cli.md)。
 
 ## 断线后如何恢复
 

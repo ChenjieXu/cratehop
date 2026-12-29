@@ -1,19 +1,24 @@
 # Transfer architecture
 
+All three entry points use the same offline parser in `internal/parser`. It normalizes registry references, keeps the first occurrence of each tag and reports physical line numbers without echoing rejected input. A plan can contain issues. Import and send require a valid list. Empty lines and full-line comments do not count toward the 10,000-entry limit. Each file is limited to 1 MiB.
+
 The desktop shell is Wails v2. Vue and Pinia keep view state and consume progress events. Go owns connections, credentials, Docker operations and the authoritative task snapshot.
 
 | Boundary | Responsibility |
 | --- | --- |
-| app.go | Explicit desktop methods, validation and bounded shutdown |
-| service | Host snapshots, keyring access and options |
+| app.go | Desktop methods, Wails event adapter and bounded shutdown |
+| cmd/cratehop | Offline plans, local Docker checks, saved hosts and explicitly confirmed sends |
+| cmd/planner | WebAssembly entry point with no Docker, SSH or credential access |
+| internal/parser | Image references, deduplication and manifest diagnostics |
+| service | Batch validation before credential resolution, host snapshots, keyring access and options |
 | transfer | Batch scheduling, progress, pause, cancellation and mode selection |
 | docker | Docker API filtering, streamed pull errors and export |
 | ssh | Server identity, SSH sessions and SCP acknowledgements |
 | frontend/src/stores | Task ID indexing, stale response rejection and session history |
 
-One manager accepts a single batch at a time. Workers share an immutable remote inventory. The desktop limits concurrency to ten. Individual progress events change only one contribution to the batch average. Completion performs a full reconciliation. A failed task contributes zero. A skipped image contributes 100 percent.
+One manager accepts a single batch at a time. Workers share an immutable remote inventory. The desktop and CLI share a limit of ten workers. Individual progress events change only one contribution to the batch average. Completion performs a full reconciliation. A failed task contributes zero. A skipped image contributes 100 percent.
 
-Archive jobs use private temporary directories and unique names. A successful upload is acknowledged before the local file is removed. Remote removal is opt-in and follows a successful load. Stream jobs connect an optional gzip writer to an unbuffered Go pipe. The SSH reader sets the pace of export. A remote failure closes the pipe and cancels the Docker request. The final archive length is unknown in advance, so the displayed percentage measures stages.
+Archive jobs use private temporary directories and unique names. A successful upload is acknowledged before the local file is removed. Remote cleanup runs only after successful loading. Review the desktop cleanup toggle or use `--keep-archive` in the CLI to retain the file. Stream jobs connect an optional gzip writer to an unbuffered Go pipe. The SSH reader sets the pace of export. A remote failure closes the pipe and cancels the Docker request. The final archive length is unknown in advance, so the displayed percentage measures stages.
 
 ## Verified resume
 

@@ -1,0 +1,231 @@
+"""Build and verify local release candidates. No network publishing commands."""
+import argparse
+import hashlib
+import json
+import os
+import plistlib
+import re
+import shutil
+import subprocess
+import tempfile
+import zipfile
+from pathlib import Path, PurePosixPath
+
+if __package__:
+    from . import notices, planner
+else:
+    import notices, planner
+
+ROOT = Path(__file__).resolve().parents[1]
+TARGET = r"(darwin|windows|linux)-(arm64|amd64)"
+VERSION = r"[0-9]+\.[0-9]+\.[0-9]+"
+
+
+def read_json(path):
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def source_version():
+    v = read_json(ROOT / "wails.json")["info"]["productVersion"]
+    lock = read_json(ROOT / "frontend/package-lock.json")
+    values = [read_json(ROOT / "frontend/package.json")["version"],
+              lock["version"], lock["packages"][""]["version"]]
+    if not re.fullmatch(VERSION, v) or any(x != v for x in values):
+        raise ValueError("Wails, package.json and npm lock versions must match")
+    cli = (ROOT / "internal/version/version.go").read_text(encoding="utf-8")
+    if not re.search(r'^const Version = "' + re.escape(v) + '"$', cli, re.MULTILINE):
+        raise ValueError("CLI and desktop versions must match")
+    changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+    heading = next((s for s in changelog.splitlines() if s.startswith("## ")), "")
+    if not re.search(r"\b" + re.escape(v) + r"\b", heading):
+        raise ValueError("Changelog must start with the candidate version")
+    return v
+
+
+def check_archive(path, kind, system):
+    exe = "cratehop.exe" if system == "windows" else "cratehop"
+    required = {"LICENSE", "ThirdPartyNotices.txt"}
+    if kind == "source":
+        required = {"CrateHop/" + p for p in ("LICENSE", "docs/planner.html", "go.mod",
+                    "go.sum", "README.md", "examples/images.txt", "cmd/cratehop/main.go",
+                    "internal/parser/manifest.go", "cmd/planner/main_js.go", "wails.json",
+                    "frontend/src/main.ts", "scripts/release.py", "Makefile", "frontend/package-lock.json")}
+    elif kind == "cli":
+        required.update((exe, "examples/images.txt"))
+    else:
+        required.add("CrateHop.app/Contents/MacOS/cratehop" if system == "darwin" else exe)
+    with zipfile.ZipFile(path) as z:
+        names = z.namelist()
+        if len(names) != len(set(names)) or z.testzip() is not None:
+            raise ValueError(f"Bad zip or duplicate entries in {path.name}")
+        for name in names:
+            p = PurePosixPath(name)
+            if p.is_absolute() or ".." in p.parts or "\\" in name or ":" in name:
+                raise ValueError("Unsafe ZIP entry")
+        for name in required:
+            if name not in names or not z.getinfo(name).file_size:
+                raise ValueError(f"{path.name} missing {name}")
+
+
+def expected(v, target, cli_only):
+    if not re.fullmatch(TARGET, target) or not re.fullmatch(VERSION, v):
+        raise ValueError("Unexpected version or target")
+    base = "CrateHop-" + v
+    files = {f"{base}-cli-{target}.zip": "cli"}
+    if not cli_only:
+        files.update({f"{base}-desktop-{target}.zip": "desktop",
+                      f"{base}-source.zip": "source", f"{base}-planner.html": "planner"})
+    return files
+
+
+def digest(path):
+    h = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def record(folder, version, revision, target, cli_only):
+    files = expected(version, target, cli_only)
+    evidence = dict(version=version, commit=revision, target=target, cli_only=cli_only,
+                    sha256={name: digest(folder / name) for name in sorted(files)})
+    meta = folder / "release.json"
+    meta.write_bytes((json.dumps(evidence, indent=2) + "\n").encode())
+    (folder / "SHA256SUMS").write_bytes(checksums(folder, files))
+
+
+def checksums(folder, files):
+    return "".join(f"{digest(folder/name)}  {name}\n" for name in sorted([*files, "release.json"])).encode()
+
+
+def verify(folder):
+    if any(f.is_symlink() or not f.is_file() for f in folder.iterdir()):
+        raise ValueError("Candidate directory must contain regular files only")
+    report = read_json(folder / "release.json")
+    if type(report["cli_only"]) is not bool or not re.fullmatch(r"[0-9a-f]{40,64}", report["commit"]):
+        raise ValueError("Invalid source revision or package mode")
+    files = expected(report["version"], report["target"], report["cli_only"])
+    if {p.name for p in folder.iterdir()} != set(files) | {"release.json", "SHA256SUMS"}:
+        raise ValueError("Missing or unrelated artifacts")
+    if report["sha256"] != {name: digest(folder / name) for name in files}:
+        raise ValueError("Artifact digest mismatch")
+    if (folder / "SHA256SUMS").read_bytes() != checksums(folder, files):
+        raise ValueError("Checksum file mismatch")
+    for name, kind in files.items():
+        if kind == "planner":
+            text = (folder / name).read_text(encoding="utf-8")
+            if "WebAssembly.instantiate" not in text or "@@WASM_BASE64@@" in text:
+                raise ValueError("Unbuilt planner")
+        else:
+            check_archive(folder / name, kind, report["target"].split("-")[0])
+
+
+def run(*cmd, **kw):
+    return subprocess.check_output(cmd, cwd=ROOT, encoding="utf-8", **kw).strip()
+
+
+def archive(dest, files, terms):
+    with zipfile.ZipFile(dest, "w", zipfile.ZIP_DEFLATED) as z:
+        z.write(ROOT / "LICENSE", "LICENSE")
+        z.writestr("ThirdPartyNotices.txt", terms)
+        for file, name in files:
+            z.write(file, name)
+
+
+def prepare(folder, cli_only):
+    v = source_version()
+    if run("git", "status", "--porcelain"):
+        raise ValueError("Use a clean checkout to prepare candidates")
+    commit = run("git", "rev-parse", "HEAD")
+    system, arch, host, cpu = run("go", "env", "GOOS", "GOARCH", "GOHOSTOS", "GOHOSTARCH").splitlines()
+    target = f"{system}-{arch}"
+    packages = {kind: folder / name for name, kind in expected(v, target, cli_only).items()}
+    exe = "cratehop.exe" if system == "windows" else "cratehop"
+    if not cli_only and (system, arch) != (host, cpu):
+        raise ValueError("Only CLI packages may be cross-compiled")
+    # Wails builds with -buildvcs=false. Rebuild from this checkout instead
+    # of assigning a commit to a potentially stale desktop binary.
+    if not cli_only:
+        (ROOT / "frontend/dist").mkdir(exist_ok=True)
+        (ROOT / "frontend/dist/.keep").touch()
+        subprocess.run(["wails", "generate", "module"], cwd=ROOT, check=True)
+        subprocess.run([shutil.which("npm") or "npm", "run", "build"], cwd=ROOT / "frontend", check=True)
+        flags = ["-tags", "webkit2_41"] if system == "linux" else []
+        subprocess.run(["wails", "build", "-m", "-s", "-skipbindings", "-skipembedcreate",
+                        "-nosyncgomod", "-trimpath", *flags], cwd=ROOT, check=True)
+    with tempfile.TemporaryDirectory() as work:
+        binary = Path(work) / exe
+        run("go", "build", "-trimpath", "-mod=readonly", "-ldflags=-s -w", "-o", str(binary),
+            "./cmd/cratehop", env=dict(os.environ, CGO_ENABLED="0"))
+        if (system, arch) == (host, cpu) and run(str(binary), "version") != v:
+            raise ValueError("CLI version mismatch")
+        files = [(binary, exe)] + [(ROOT / p, p) for p in ("examples/images.txt", "examples/invalid.txt",
+                  "docs/cli.md", "docs/architecture.md", "docs/troubleshooting.md",
+                  "SECURITY.md", ".github/ISSUE_TEMPLATE/bug_report.md")]
+        archive(packages["cli"], files, notices.generate_cli(ROOT))
+        if not cli_only:
+            terms = notices.generate(ROOT)
+            app = ROOT / "build/bin/CrateHop.app"
+            desktop = app / "Contents/MacOS/cratehop" if system == "darwin" else ROOT / "build/bin" / exe
+            metadata = run("go", "version", "-m", str(desktop))
+            if f"GOARCH={arch}" not in metadata or f"GOOS={system}" not in metadata:
+                raise ValueError("Unexpected desktop build target")
+            files = [(desktop, exe)]
+            if system == "darwin":
+                bundle = Path(work) / app.name
+                shutil.copytree(app, bundle)
+                if plistlib.loads((bundle / "Contents/Info.plist").read_bytes())["CFBundleShortVersionString"] != v:
+                    raise ValueError("Application version mismatch")
+                resources = bundle / "Contents/Resources"
+                shutil.copyfile(ROOT / "LICENSE", resources / "LICENSE.txt")
+                (resources / "ThirdPartyNotices.txt").write_bytes(terms.encode())
+                run("codesign", "--force", "--sign", "-", str(bundle))
+                run("codesign", "--verify", "--deep", "--strict", str(bundle))
+                files = [(p, p.relative_to(work).as_posix()) for p in sorted(bundle.rglob("*")) if p.is_file()]
+            archive(packages["desktop"], files, terms)
+            run("git", "archive", "--prefix=CrateHop/", "--format=zip",
+                "--output=" + str(packages["source"]), commit)
+            tracked = run("git", "ls-tree", "-r", "-z", "--name-only", commit)
+            with zipfile.ZipFile(packages["source"]) as source:
+                entries = {f.filename for f in source.infolist() if not f.is_dir()}
+                if entries != {"CrateHop/" + p for p in tracked.split("\0") if p}:
+                    raise ValueError("Source ZIP contents differ from the committed tree")
+            template = (ROOT / "docs/planner.html").read_text(encoding="utf-8")
+            packages["planner"].write_bytes(planner.build(ROOT, template).encode())
+    if run("git", "rev-parse", "HEAD") != commit or run("git", "status", "--porcelain"):
+        raise ValueError("Source changed during build")
+    record(folder, v, commit, target, cli_only)
+    verify(folder)
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__)
+    commands = ap.add_subparsers(dest="command", required=True)
+    commands.add_parser("check")
+    pack = commands.add_parser("prepare")
+    pack.add_argument("--output", type=Path, required=True)
+    pack.add_argument("--cli-only", action="store_true")
+    commands.add_parser("verify").add_argument("folder", type=Path)
+    opts = ap.parse_args()
+    try:
+        if opts.command == "verify":
+            verify(opts.folder)
+        elif opts.command == "check":
+            print(source_version())
+        else:
+            folder = opts.output.resolve()
+            folder.parent.mkdir(parents=True, exist_ok=True)
+            if folder.exists():
+                raise ValueError("Choose a new output directory")
+            with tempfile.TemporaryDirectory(dir=folder.parent) as tmp:
+                stage = Path(tmp) / "artifacts"
+                stage.mkdir()
+                prepare(stage, opts.cli_only)
+                stage.rename(folder)
+    except (OSError, ValueError, KeyError, TypeError, zipfile.BadZipFile, subprocess.CalledProcessError) as err:
+        ap.error(str(err))
+
+
+if __name__ == "__main__":
+    main()

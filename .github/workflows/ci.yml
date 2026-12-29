@@ -5,6 +5,11 @@ on:
   pull_request:
   workflow_dispatch:
     inputs:
+      prepare_candidate:
+        description: Package verified builds as workflow artifacts only
+        required: false
+        type: boolean
+        default: false
       live_docker:
         description: Run the isolated local Docker round trip on Linux
         required: false
@@ -42,6 +47,9 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: frontend/package-lock.json
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: '3.12'
       - name: Select the SDK from the active Xcode toolchain
         if: runner.os == 'macOS'
         run: |
@@ -82,11 +90,40 @@ jobs:
           go vet -tags docker_e2e ./transfer
           go test ./...
           git diff --exit-code -- go.mod go.sum frontend/package.json frontend/package-lock.json
+      - name: Check the CLI, browser parser, versions and release tools
+        run: |
+          GOOS=js GOARCH=wasm go vet ./cmd/planner
+          python -B scripts/release.py check
+          python -B -m unittest discover -s scripts -p 'test_*.py'
+          go run ./cmd/cratehop plan --file examples/images.txt --json
       - name: Verify Docker round trip on a disposable runner
         if: runner.os == 'Linux' && github.event_name == 'workflow_dispatch' && inputs.live_docker
         run: DOCKER_HOST=unix:///var/run/docker.sock make live
       - name: Build desktop application
+        if: github.event_name != 'workflow_dispatch' || !inputs.prepare_candidate
         run: |
           flags=()
           if [[ "$RUNNER_OS" == Linux ]]; then flags=(-tags webkit2_41); fi
           wails build -m -s -skipbindings -skipembedcreate -nosyncgomod -trimpath "${flags[@]}"
+
+      - name: Build and verify native candidates
+        if: github.event_name == 'workflow_dispatch' && inputs.prepare_candidate
+        run: |
+          python -B scripts/release.py prepare --output build/bin/candidate
+          python -B scripts/release.py verify build/bin/candidate
+      - name: Exercise the packaged source outside the checkout
+        if: runner.os == 'Linux' && github.event_name == 'workflow_dispatch' && inputs.prepare_candidate
+        run: |
+          unzip -q build/bin/candidate/*-source.zip -d "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source/CrateHop"
+          go build -mod=readonly -o "$RUNNER_TEMP/cratehop" ./cmd/cratehop
+          "$RUNNER_TEMP/cratehop" plan --file examples/images.txt --json
+          make planner
+      - name: Store candidates for manual review
+        if: github.event_name == 'workflow_dispatch' && inputs.prepare_candidate
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: CrateHop-${{ runner.os }}-${{ runner.arch }}-${{ github.sha }}
+          path: build/bin/candidate/
+          if-no-files-found: error
+          retention-days: 14

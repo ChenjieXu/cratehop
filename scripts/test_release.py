@@ -1,0 +1,88 @@
+import tempfile
+import unittest
+import zipfile
+from pathlib import Path
+
+if __package__:
+    from . import release
+else:
+    import release
+
+
+class CandidateTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.folder = Path(temp.name)
+        self.archive = self.folder / "CrateHop-0.3.0-cli-linux-amd64.zip"
+        with zipfile.ZipFile(self.archive, "w") as z:
+            for item in ("LICENSE", "ThirdPartyNotices.txt", "examples/images.txt", "cratehop"):
+                z.writestr(item, "fixture")
+        release.record(self.folder, "0.3.0", "1" * 40, "linux-amd64", True)
+
+    def test_valid(self):
+        release.verify(self.folder)
+
+    def test_changed_and_missing_artifacts(self):
+        self.archive.write_bytes(b"broken")
+        with self.assertRaises(ValueError):
+            release.verify(self.folder)
+        self.archive.unlink()
+        with self.assertRaises(ValueError):
+            release.verify(self.folder)
+
+    def test_never_accept_unknown_files(self):
+        (self.folder / "config.yaml").write_text("private")
+        with self.assertRaises(ValueError):
+            release.verify(self.folder)
+
+    def test_zip_layout(self):
+        for missing in ("LICENSE", "cratehop", "ThirdPartyNotices.txt", "examples/images.txt"):
+            with zipfile.ZipFile(self.archive, "w") as z:
+                for f in ("LICENSE", "cratehop", "ThirdPartyNotices.txt", "examples/images.txt"):
+                    if f != missing:
+                        z.writestr(f, "fixture")
+            with self.assertRaises(ValueError):
+                release.check_archive(self.archive, "cli", "linux")
+
+    def test_untrusted_archive_path(self):
+        with zipfile.ZipFile(self.archive, "a") as z:
+            z.writestr("../bad", "x")
+        with self.assertRaises(ValueError):
+            release.check_archive(self.archive, "cli", "linux")
+
+    def test_release_metadata(self):
+        self.assertRegex(release.source_version(), r"^\d+\.\d+\.\d+$")
+
+    def test_missing_build_inputs_rejected(self):
+        with zipfile.ZipFile(self.archive, "w") as z:
+            for p in ("LICENSE", "docs/planner.html", "go.mod", "README.md", "examples/images.txt",
+                      "cmd/cratehop/main.go", "frontend/package-lock.json"):
+                z.writestr("CrateHop/" + p, "fixture")
+        with self.assertRaises(ValueError):
+            release.check_archive(self.archive, "source", "linux")
+
+    def test_reject_stale_cli_version_even_when_cross_compiling(self):
+        from unittest.mock import patch
+        import shutil
+        for f in ("wails.json", "frontend/package.json", "frontend/package-lock.json", "CHANGELOG.md"):
+            (self.folder / f).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(release.ROOT / f, self.folder / f)
+        (self.folder / "internal/version").mkdir(parents=True)
+        (self.folder / "internal/version/version.go").write_text('const Version = "0.0.1"\n')
+        with patch.object(release, "ROOT", self.folder), self.assertRaisesRegex(ValueError, "CLI"):
+            release.source_version()
+
+    def test_cli_build_graph_has_no_gui(self):
+        deps = release.run("go", "list", "-deps", "./cmd/cratehop")
+        self.assertFalse(any(p.startswith("github.com/wailsapp/") for p in deps.splitlines()))
+
+    def test_document_links_resolve(self):
+        import re
+        files = [*release.ROOT.glob("*.md"), *release.ROOT.glob("docs/*.md")]
+        for document in files:
+            for url in re.findall(r'\]\(([^)]+)\)', document.read_text(encoding="utf-8")):
+                if "://" in url or url.startswith("#"):
+                    continue
+                path = document.parent / url.split("#")[0]
+                self.assertTrue(path.is_file(), f"Broken link in {document.name}: {url}")

@@ -9,10 +9,13 @@ title: "[Bug] "
 ### Environment / 环境
 
 - CrateHop version or commit
-- Local OS and architecture
+- Desktop, CLI or offline planner / 桌面、命令行或离线网页
+- Local OS and architecture, browser if relevant
 - Remote OS and Docker versions, if relevant
 
 ### Steps to reproduce / 复现步骤
+
+<!-- Try examples/images.txt or examples/invalid.txt for parser bugs. Include the CLI exit code if relevant. -->
 
 1.
 
