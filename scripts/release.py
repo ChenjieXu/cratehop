@@ -42,7 +42,14 @@ def source_version():
     return v
 
 
-def check_archive(path, kind, system):
+def check_bundle_version(plist, version):
+    # Wails starts with a DOCTYPE, which plistlib does not auto-detect.
+    metadata = plistlib.loads(plist, fmt=plistlib.FMT_XML)
+    if metadata["CFBundleShortVersionString"] != version:
+        raise ValueError("Application version mismatch")
+
+
+def check_archive(path, kind, system, version=None):
     exe = "cratehop.exe" if system == "windows" else "cratehop"
     required = {"LICENSE", "ThirdPartyNotices.txt"}
     if kind == "source":
@@ -65,6 +72,8 @@ def check_archive(path, kind, system):
         for name in required:
             if name not in names or not z.getinfo(name).file_size:
                 raise ValueError(f"{path.name} missing {name}")
+        if kind == "desktop" and system == "darwin":
+            check_bundle_version(z.read("CrateHop.app/Contents/Info.plist"), version)
 
 
 def expected(v, target, cli_only):
@@ -118,7 +127,7 @@ def verify(folder):
             if "WebAssembly.instantiate" not in text or "@@WASM_BASE64@@" in text:
                 raise ValueError("Unbuilt planner")
         else:
-            check_archive(folder / name, kind, report["target"].split("-")[0])
+            check_archive(folder / name, kind, report["target"].split("-")[0], report["version"])
 
 
 def run(*cmd, **kw):
@@ -175,8 +184,6 @@ def prepare(folder, cli_only):
             if system == "darwin":
                 bundle = Path(work) / app.name
                 shutil.copytree(app, bundle)
-                if plistlib.loads((bundle / "Contents/Info.plist").read_bytes())["CFBundleShortVersionString"] != v:
-                    raise ValueError("Application version mismatch")
                 resources = bundle / "Contents/Resources"
                 shutil.copyfile(ROOT / "LICENSE", resources / "LICENSE.txt")
                 (resources / "ThirdPartyNotices.txt").write_bytes(terms.encode())

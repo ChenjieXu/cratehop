@@ -86,3 +86,12 @@ class CandidateTests(unittest.TestCase):
                     continue
                 path = document.parent / url.split("#")[0]
                 self.assertTrue(path.is_file(), f"Broken link in {document.name}: {url}")
+
+    def test_macos_bundle_uses_wails_xml_header_and_matching_version(self):
+        header = (release.ROOT / "build/darwin/Info.plist").read_bytes().splitlines()[0]
+        body = (header + b'\n<plist version="1.0"><dict>'
+                b'<key>CFBundleShortVersionString</key><string>0.3.0</string>'
+                b'</dict></plist>')
+        release.check_bundle_version(body, "0.3.0")
+        with self.assertRaisesRegex(ValueError, "version mismatch"):
+            release.check_bundle_version(body, "0.2.0")
