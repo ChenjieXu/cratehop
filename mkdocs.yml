@@ -45,7 +45,7 @@ nav:
   - Architecture: architecture.md
   - Changelog: CHANGELOG.md
   - Release guide: RELEASING.md
-  - All project docs: https://chenjiexu.github.io/docs/
+  - All project docs: https://chenjiexu.github.io/docs/en/
 
 plugins:
   - search:
