@@ -64,7 +64,7 @@ func TestPullProgressAndStreamErrors(t *testing.T) {
 }
 
 func TestSaveArchive(t *testing.T) {
-	data := strings.Repeat("archive", 1024)
+	data := tarFixture(t, strings.Repeat("archive", 1024))
 	m := testManager(t, func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, data) })
 	path := filepath.Join(t.TempDir(), "archive")
 	for _, compressed := range []bool{false, true} {
@@ -115,12 +115,13 @@ func TestBrokenSavePreservesExistingFile(t *testing.T) {
 }
 
 func TestCancelledDockerOperations(t *testing.T) {
+	archive := tarFixture(t, "archive")
 	m := testManager(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/v1.47/images/create" {
 			fmt.Fprint(w, `{"id":"a","progressDetail":{"current":1,"total":10}}`)
 			return
 		}
-		fmt.Fprint(w, "archive")
+		fmt.Fprint(w, archive)
 	})
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
@@ -144,7 +145,8 @@ func TestCancelledDockerOperations(t *testing.T) {
 }
 
 func TestWriteImageStream(t *testing.T) {
-	m := testManager(t, func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, "docker image") })
+	archive := tarFixture(t, "docker image") + strings.Repeat("\x00", 512)
+	m := testManager(t, func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, archive) })
 	for _, compress := range []bool{false, true} {
 		var out strings.Builder
 		if err := m.WriteImageContext(t.Context(), "alpine", &out, compress); err != nil {
@@ -159,7 +161,7 @@ func TestWriteImageStream(t *testing.T) {
 			defer gz.Close()
 			src = gz
 		}
-		if got, err := io.ReadAll(src); err != nil || string(got) != "docker image" {
+		if got, err := io.ReadAll(src); err != nil || string(got) != archive {
 			t.Errorf("stream %q, %v", got, err)
 		}
 	}

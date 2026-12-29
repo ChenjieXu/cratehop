@@ -2,6 +2,8 @@ package docker
 
 import (
 	"fmt"
+	"runtime"
+	"strings"
 
 	"github.com/chenjiexu/cratehop/logger"
 	"github.com/docker/docker/client"
@@ -15,7 +17,13 @@ type Manager struct {
 
 // NewManager creates a new Docker Manager using environment configuration.
 func NewManager(log *logger.Logger) (*Manager, error) {
-	cli, err := client.NewClientWithOpts(client.FromEnv, client.WithAPIVersionNegotiation())
+	opts := []client.Opt{client.FromEnv, client.WithAPIVersionNegotiation()}
+	if runtime.GOOS == "darwin" {
+		if host := desktopHost(strings.TrimPrefix(client.DefaultDockerHost, "unix://")); host != "" {
+			opts = append(opts, client.WithHost(host))
+		}
+	}
+	cli, err := client.NewClientWithOpts(opts...)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create Docker client: %w", err)
 	}

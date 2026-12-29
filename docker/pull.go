@@ -32,7 +32,7 @@ func (m *Manager) PullImage(imageName string, onProgress func(current, total int
 func (m *Manager) PullImageContext(ctx context.Context, imageName string, onProgress func(current, total int64)) error {
 	m.logger.Info("Pulling image: %s", imageName)
 
-	reader, err := m.client.ImagePull(ctx, imageName, image.PullOptions{})
+	reader, err := m.client.ImagePull(ctx, defaultEmptyTag(imageName), image.PullOptions{})
 	if err != nil {
 		return fmt.Errorf("failed to initiate image pull for %s: %w", imageName, err)
 	}
