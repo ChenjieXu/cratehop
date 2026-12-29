@@ -114,6 +114,10 @@ func (c cli) batch(ctx context.Context, cmd string, args []string) int {
 			fmt.Fprintln(c.diag, "Use an absolute remote directory.")
 			return 2
 		}
+		if name := separatedBoolean(flags, args); name != "" {
+			fmt.Fprintf(c.diag, "Use --%s=true or --%s=false. Put -- before a literal boolean image name.\n", name, name)
+			return 2
+		}
 		opts.CleanupAfterLoad = !keep && !opts.Stream
 	}
 	if (*file == "") == (flags.NArg() == 0) {
@@ -147,6 +151,29 @@ func (c cli) batch(ctx context.Context, cmd string, args []string) int {
 		return 130
 	}
 	return c.send(ctx, host, batch.Images, opts)
+}
+
+// The Go flag parser stops at the first positional argument. A bare
+// boolean flag just before it could turn "--sudo false" into sudo plus
+// an unintended image. Explicit "=" and "--" already disambiguate it.
+func separatedBoolean(flags *flag.FlagSet, args []string) string {
+	first := len(args) - flags.NArg()
+	if first == 0 || flags.NArg() == 0 || !strings.HasPrefix(args[first-1], "-") {
+		return ""
+	}
+	option := flags.Lookup(strings.TrimLeft(args[first-1], "-"))
+	if option == nil {
+		return ""
+	}
+	if b, ok := option.Value.(interface{ IsBoolFlag() bool }); !ok || !b.IsBoolFlag() {
+		return ""
+	}
+	value := strings.TrimSpace(strings.TrimPrefix(flags.Arg(0), "\ufeff"))
+	switch strings.ToLower(value) {
+	case "false", "true", "0", "1", "t", "f", "yes", "no", "off", "on":
+		return option.Name
+	}
+	return ""
 }
 
 func (c cli) manifest(file string, args []string) (models.Manifest, int) {

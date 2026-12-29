@@ -221,3 +221,58 @@ func TestSendMultilineFileAndStdin(t *testing.T) {
 		}
 	}
 }
+
+func TestSendRejectsSeparatedBooleans(t *testing.T) {
+	for _, flag := range []string{"--yes", "--stream", "--resume", "--gzip", "--skip-existing", "--keep-archive", "--sudo", "-sudo"} {
+		for _, arg := range []string{"false", "FALSE", "0", "1", "true", " false ", "\ufefffalse", "yes", "no", "off", "on", "f", "t"} {
+			var diag bytes.Buffer
+			c := cli{diag: &diag, out: io.Discard, send: func(context.Context, string, []models.ImageInfo, models.TransferOptions) int {
+				t.Errorf("sent images after %s %s", flag, arg)
+				return 0
+			}}
+			args := []string{"send", "--host", "lab"}
+			if flag != "--yes" {
+				args = append(args, "--yes")
+			}
+			args = append(args, flag, arg, "alpine")
+			if got := c.run(t.Context(), args); got != 2 || !strings.Contains(diag.String(), flag) {
+				t.Errorf("send %s %q: got %d %q", flag, arg, got, diag.String())
+			}
+		}
+	}
+}
+
+func TestSendExplicitBooleansAndImageNames(t *testing.T) {
+	for _, tc := range []struct {
+		args, image string
+		sudo        bool
+	}{
+		{"--host lab --yes -- false", "false:latest", false},
+		{"--host lab --yes --sudo=false alpine", "alpine:latest", false},
+		{"--host lab --yes --sudo=true off", "off:latest", true},
+		{"--host lab --yes --sudo false:v2", "false:v2", true},
+		{"--host lab --yes --gzip team/off", "team/off:latest", false},
+		{"--yes --host sudo no", "no:latest", false},
+	} {
+		c := cli{out: io.Discard, diag: io.Discard, send: func(_ context.Context, _ string, images []models.ImageInfo, opts models.TransferOptions) int {
+			if len(images) != 1 || images[0].FullName() != tc.image || opts.UseSudo != tc.sudo {
+				t.Errorf("unexpected send for %s", tc.args)
+			}
+			return 0
+		}}
+		if got := c.run(t.Context(), strings.Fields("send "+tc.args)); got != 0 {
+			t.Errorf("rejected %s: %d", tc.args, got)
+		}
+	}
+}
+
+func TestReporterInventoryFailure(t *testing.T) {
+	var buf bytes.Buffer
+	c := cli{out: io.Discard, diag: &buf}
+	if c.summary(events.TaskCompletedData{FailedImages: 10000, InventoryError: "remote inventory unavailable: private.example"}) != 1 {
+		t.Fatal("blocked batch must fail")
+	}
+	if !strings.Contains(buf.String(), "Check remote Docker access. No images were sent.") || strings.Contains(buf.String(), "private.example") {
+		t.Errorf("unexpected inventory diagnostic: %q", buf.String())
+	}
+}
