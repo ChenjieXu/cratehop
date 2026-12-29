@@ -7,6 +7,7 @@ import { formatBytes, formatSpeed } from '@/utils/format'
 
 const { t } = useI18n()
 const props = defineProps<{task:models.ImageTask, stream:boolean}>()
+const blocked = computed(() => props.task.status === 'failed' && props.task.error?.startsWith('remote inventory unavailable'))
 const stages = ['pull','save','transfer','load']
 const active = computed(() => props.task.steps.find(s => s.name === props.task.status))
 const streaming = computed(() => props.stream || active.value?.message?.startsWith('Streaming image'))
@@ -40,7 +41,7 @@ const detail = computed(() => {
         {{ t('progress.'+task.status) }}
       </span>
     </div>
-    <div v-if="task.status!=='skipped' && task.status!=='pending'" class="stages">
+    <div v-if="!blocked && task.status!=='skipped' && task.status!=='pending'" class="stages">
       <div v-for="(step,i) in task.steps" :key="step.name"
         :class="step.status === step.name ? 'active' : step.status">
         <div class="track">
@@ -53,7 +54,7 @@ const detail = computed(() => {
       </div>
     </div>
     <p v-if="detail" class="detail">{{ detail }}</p>
-    <p v-if="task.status==='failed' && task.error" class="reason">{{ task.error }}</p>
+    <p v-if="task.status==='failed' && task.error" class="reason">{{ blocked ? t('review.blocked') : task.error }}</p>
   </article>
 </template>
 

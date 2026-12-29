@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import type { models } from '../../wailsjs/go/models'
-import { maxManifestBytes } from '../utils/manifest'
+import { maxBatchImages, maxManifestBytes } from '../utils/manifest'
 import { ClipboardSetText } from '../../wailsjs/runtime/runtime'
 import { ListRemoteTags } from '../../wailsjs/go/main/App'
 
@@ -118,7 +118,7 @@ export const useImageStore = defineStore('image', () => {
     const text = names.join('\n') + '\n'
     if (!await ClipboardSetText(text)) throw new Error('Clipboard unavailable')
     // Adding default tags may push even one valid input beyond the CLI byte limit.
-    const needsSplit = names.length > 10_000 || new TextEncoder().encode(text).length > maxManifestBytes
+    const needsSplit = names.length > maxBatchImages || new TextEncoder().encode(text).length > maxManifestBytes
     return { count:names.length, needsSplit }
   }
 

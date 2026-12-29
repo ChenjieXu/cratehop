@@ -2,9 +2,11 @@
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useDark, useToggle } from '@vueuse/core'
-import { Boxes, Activity, History, Moon, Sun, Languages, Terminal, Settings2, ArrowRight, Square, Pause, Play, Server, CheckCheck, SlidersHorizontal } from 'lucide-vue-next'
+import { Boxes, Activity, History, Moon, Sun, Languages, Terminal, Settings2, ArrowRight, Square, Pause, Play, Server, CheckCheck, SlidersHorizontal, ChevronUp } from 'lucide-vue-next'
 import HostConfig from '@/components/HostConfig.vue'
 import SidebarOptions from '@/components/SidebarOptions.vue'
+import TransferReview from '@/components/TransferReview.vue'
+import { maxBatchImages } from '@/utils/manifest'
 import ImageInput from '@/components/ImageInput.vue'
 import sampleList from '../../../examples/images.txt?raw'
 import ImageTable from '@/components/ImageTable.vue'
@@ -43,7 +45,16 @@ const options = ref(new models.TransferOptions({
 const selected = computed(() => images.selectedImages)
 const size = computed(() => selected.value.reduce((n, i) => n + (i.size ?? 0), 0))
 const validPath = computed(() => options.value.stream || options.value.remotePath.startsWith('/'))
-const canStart = computed(() => hosts.currentHost && selected.value.length && validPath.value && !locked.value)
+const reviewing = ref(false)
+const tooMany = computed(() => selected.value.length > maxBatchImages)
+const canStart = computed(() => !!hosts.currentHost && selected.value.length > 0 && !tooMany.value && validPath.value && !locked.value)
+watch(() => hosts.currentHost, () => { reviewing.value = false })
+
+function requestStart() {
+  if (!canStart.value) return
+  if (images.hiddenSelected || !options.value.skipExisting) reviewing.value = true
+  else void run('start')
+}
 watch(() => hosts.currentHost, () => { options.value.useSudo = false }, {flush:'sync'})
 function refreshRemote() {
   void images.checkRemoteStatus(hosts.currentHostId, options.value.useSudo)
@@ -56,7 +67,8 @@ watch(() => tasks.isRunning, running => {
 })
 
 async function run(action: 'start'|'pause'|'stop') {
-  if (pending.value) return
+  if (pending.value || (action === 'start' && !canStart.value)) return
+  reviewing.value = false
   pending.value = true
   try {
     if (action === 'start') {
@@ -144,13 +156,17 @@ function language() {
         <button class="action danger" :disabled="pending || stopping" @click="run('stop')"><Square />{{ t('images.stop') }}</button>
       </template>
       <template v-else>
-        <div class="selection"><CheckCheck />{{ t('sidebar.selected') }} <b>{{ selected.length }}</b> / {{ images.images.length }}
+        <button class="selection" :title="t('review.open')" :disabled="!canStart" @click="reviewing=true"><CheckCheck />{{ t('sidebar.selected') }} <b>{{ selected.length }}</b> / {{ images.images.length }}
           <span v-if="size">{{ formatBytes(size) }}{{ selected.some(i=>!i.size) ? ' +' : '' }}</span>
-        </div>
-        <span v-if="!hosts.currentHost || !validPath" class="hint">{{ t(!hosts.currentHost ? 'toast.selectHost' : 'work.path') }}</span>
-        <button class="action primary" :disabled="!canStart" @click="run('start')">{{ t('images.startTransfer') }}<ArrowRight /></button>
+          <ChevronUp v-if="canStart"/>
+        </button>
+        <span v-if="tooMany" class="hint text-destructive" role="alert">{{ t('review.limit') }}</span>
+        <span v-else-if="!hosts.currentHost || !validPath" class="hint">{{ t(!hosts.currentHost ? 'toast.selectHost' : 'work.path') }}</span>
+        <button class="action primary" :disabled="!canStart" @click="requestStart">{{ t('images.startTransfer') }}<ArrowRight /></button>
       </template>
     </footer>
+    <TransferReview v-if="reviewing && hosts.currentHost && canStart" :host="hosts.currentHost" :options="options"
+      @cancel="reviewing=false" @confirm="run('start')" />
     <LogWindow v-model:visible="logs" />
     <SettingsDialog v-model:open="settings" />
   </div>

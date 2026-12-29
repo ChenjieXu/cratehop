@@ -220,6 +220,8 @@ h1 small {background:color-mix(in srgb,var(--color-primary) 9%,transparent);colo
 .empty p {margin:7px 0 15px;color:var(--color-muted-foreground)}
 .runbar {padding:0 var(--gap);gap:14px;border-top:1px solid var(--color-border);background:var(--color-background)}
 .selection,.runstate {margin-right:auto;color:var(--color-muted-foreground)}
+.selection:disabled {opacity:1;cursor:default}
+.selection:hover:enabled {color:var(--color-primary)}
 .selection b,.runstate strong {font-size:16px;color:var(--color-foreground)}
 .selection span {border-left:1px solid var(--color-border);margin-left:10px;padding-left:18px}
 .selection svg,.runstate svg {color:var(--color-primary)}

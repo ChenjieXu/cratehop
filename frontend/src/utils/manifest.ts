@@ -1,5 +1,6 @@
 import { ParseManifest } from '../../wailsjs/go/main/App'
 
+export const maxBatchImages = 10_000
 export const maxManifestBytes = 1024 * 1024
 
 // Only the native parser interprets Docker references, comments and line numbers.
