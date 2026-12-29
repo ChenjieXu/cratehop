@@ -26,10 +26,11 @@ var errInterrupted = errors.New("interrupted transport")
 
 type localReceiver struct {
 	mockSSHClient
-	failAt  int64
-	sent    int64
-	loads   int
-	corrupt bool
+	failAt       int64
+	sent         int64
+	loads        int
+	corrupt      bool
+	afterPublish func() error
 }
 
 func shell(cmd string, r io.Reader) (string, error) {
@@ -47,7 +48,11 @@ func (s *localReceiver) Execute(cmd string) (string, error) {
 		s.loads++
 		return "", nil
 	}
-	return shell(cmd, nil)
+	out, err := shell(cmd, nil)
+	if err == nil && s.afterPublish != nil && strings.Contains(cmd, "mv data.part ") {
+		err = s.afterPublish()
+	}
+	return out, err
 }
 func (s *localReceiver) ExecuteStream(cmd string, input io.Reader) (string, error) {
 	if s.failAt > 0 {
@@ -233,5 +238,55 @@ func TestResumeRetryPolicy(t *testing.T) {
 	}
 	if retryableUpload(errors.New("disk full")) {
 		t.Error("disk full cannot be retried")
+	}
+}
+
+func TestResumeLostPublishAck(t *testing.T) {
+	for _, scenario := range []string{"intact", "corrupt", "symlink"} {
+		t.Run(scenario, func(t *testing.T) {
+			dir := resumeDir(t)
+			data := bytes.Repeat([]byte("archive"), 100000)
+			r := &localReceiver{}
+			dropped := false
+			r.afterPublish = func() error {
+				if dropped {
+					return nil
+				}
+				files, err := os.ReadDir(dir)
+				if err != nil || len(files) != 1 {
+					return fmt.Errorf("expected one published file: %v %v", files, err)
+				}
+				file := filepath.Join(dir, files[0].Name())
+				switch scenario {
+				case "corrupt":
+					err = os.WriteFile(file, make([]byte, len(data)), 0600)
+				case "symlink":
+					if err = os.Rename(file, file+".other"); err == nil {
+						err = os.Symlink(file+".other", file)
+					}
+				}
+				if err != nil {
+					return err
+				}
+				dropped = true
+				return io.EOF
+			}
+			status := resumeBatch(t, dir, data, r, true)
+			if !dropped || r.sent != int64(len(data)) {
+				t.Fatalf("dropped=%v sent=%d want=%d status=%+v", dropped, r.sent, len(data), status)
+			}
+			if scenario != "intact" {
+				if r.loads != 0 || status.FailedImages != 1 {
+					t.Fatalf("loaded unsafe archive: %+v", status)
+				}
+				return
+			}
+			if r.loads != 1 || status.CompletedImages != 1 {
+				t.Fatalf("loads=%d status=%+v", r.loads, status)
+			}
+			if files, err := os.ReadDir(dir); err != nil || len(files) != 0 {
+				t.Fatalf("cleanup: %v %v", files, err)
+			}
+		})
 	}
 }

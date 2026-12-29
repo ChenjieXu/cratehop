@@ -79,7 +79,7 @@ func prefixDigest(ctx context.Context, f *os.File, size int64) (string, error) {
 // Keep resumable data in a private, content-addressed directory. Every
 // command checks ownership and symlinks again before touching the partial.
 // Use a directory lock for POSIX shells and release it on disconnect.
-const guardPartial = `
+const archiveChecks = `
 set -eu
 umask 077
 if command -v sha256sum >/dev/null; then
@@ -90,24 +90,46 @@ else
   echo 'sha256sum or shasum required' >&2
   exit 1
 fi
+case "$(uname -s)" in
+  Darwin) dir_mode() { stat -f '%u:%Lp' .; }
+          file_mode() { stat -f '%u:%l:%Lp' "$1"; } ;;
+  *) dir_mode() { stat -c '%u:%a' .; }
+     file_mode() { stat -c '%u:%h:%a' "$1"; } ;;
+esac
+private_file() {
+  test ! -L "$1" && test -f "$1" && test "$(file_mode "$1")" = "$(id -u):1:600"
+}
+verify() {
+  test "$2" -eq "$total" || { echo 'incomplete archive' >&2; exit 1; }
+  actual=$(checksum < "$1")
+  test "${actual%% *}" = "$digest" || { echo 'archive checksum mismatch' >&2; exit 1; }
+}
+`
+
+// A disconnect after mv can lose the success response. Recheck only
+// this job's unique destination before creating another partial directory.
+const checkPublished = `
+if test -e "$final" || test -L "$final"; then
+  private_file "$final" || { echo 'unsafe published archive' >&2; exit 1; }
+  verify "$final" "$(wc -c < "$final")"
+  echo published
+  exit 0
+fi
+`
+
+const guardPartial = `
 if ! mkdir "$dir" 2>/dev/null; then
   test -d "$dir" && test ! -L "$dir" || exit 1
 fi
 cd "$dir"
-case "$(uname -s)" in
-  Darwin) mode=$(stat -f '%u:%Lp' .)
-          file_mode() { stat -f '%u:%l:%Lp' data.part; } ;;
-  *) mode=$(stat -c '%u:%a' .)
-     file_mode() { stat -c '%u:%h:%a' data.part; } ;;
-esac
-test "$mode" = "$(id -u):700" || { echo 'unsafe resume directory' >&2; exit 1; }
+test "$(dir_mode)" = "$(id -u):700" || { echo 'unsafe resume directory' >&2; exit 1; }
 mkdir lock 2>/dev/null || { echo 'resume directory busy' >&2; exit 75; }
 trap 'rmdir lock' EXIT
 trap 'exit 1' HUP INT TERM
 test ! -L data.part || exit 1
 n=0
 if test -e data.part; then
-  test -f data.part && test "$(file_mode)" = "$(id -u):1:600" || { echo 'unsafe partial archive' >&2; exit 1; }
+  private_file data.part || { echo 'unsafe partial archive' >&2; exit 1; }
   n=$(wc -c < data.part)
 fi
 `
@@ -147,12 +169,16 @@ func (j *imageJob) uploadVerified(ctx context.Context, c SSHClient, local, remot
 	}
 	// Keep the absolute destination intact even if its parents contain symlinks.
 	dir := remote[:strings.LastIndexByte(remote, '/')] + "/.cratehop-" + digest
-	guard := "dir=" + sshclient.ShellQuote(dir) + guardPartial
-	out, err := c.Execute(guard + `
+	checks := fmt.Sprintf("dir=%s\nfinal=%s\ntotal=%d\ndigest=%s", sshclient.ShellQuote(dir), sshclient.ShellQuote(remote), total, sshclient.ShellQuote(digest)) + archiveChecks
+	guard := checks + guardPartial
+	out, err := c.Execute(checks + checkPublished + guardPartial + `
 echo "$n"
 if test "$n" -gt 0; then checksum < data.part; fi`)
 	if err != nil {
 		return remoteFailure(out, err)
+	}
+	if strings.TrimSpace(out) == "published" {
+		return nil
 	}
 	fields := strings.Fields(out)
 	if len(fields) == 0 {
@@ -199,15 +225,14 @@ if test "$n" -gt 0; then checksum < data.part; fi`)
 	j.progress(2, 99, 0, "Verifying archive")
 	// Publish only a complete verified file, with a unique per-job name.
 	out, err = c.Execute(guard + fmt.Sprintf(`
-test "$n" -eq %d || { echo 'incomplete archive' >&2; exit 1; }
-actual=$(checksum < data.part)
-test "${actual%%%% *}" = %s || { echo 'archive checksum mismatch' >&2; exit 1; }
-mv data.part %s
+verify data.part "$n"
+test ! -e "$final" && test ! -L "$final" || exit 1
+mv data.part "$final"
 rmdir lock
 trap - EXIT
 cd ..
 rmdir %s 2>/dev/null || :
-`, total, digest, sshclient.ShellQuote(remote), sshclient.ShellQuote(path.Base(dir))))
+`, sshclient.ShellQuote(path.Base(dir))))
 	return remoteFailure(out, err)
 }
 
