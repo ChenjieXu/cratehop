@@ -18,6 +18,8 @@ import (
 	"github.com/chenjiexu/cratehop/docker"
 	"github.com/chenjiexu/cratehop/logger"
 	"github.com/chenjiexu/cratehop/models"
+	sshclient "github.com/chenjiexu/cratehop/ssh"
+	"github.com/google/uuid"
 	"golang.org/x/crypto/ssh"
 )
 
@@ -62,27 +64,22 @@ func TestStreamOverLoopback(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer d.Close()
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer ln.Close()
-	_, key, err := ed25519.GenerateKey(rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	signer, err := ssh.NewSignerFromKey(key)
-	if err != nil {
-		t.Fatal(err)
-	}
-	server := &ssh.ServerConfig{NoClientAuth: true}
-	server.AddHostKey(signer)
-	result := make(chan error, 1)
-	go func() { result <- receiveArchive(ln, server, archive.Bytes()) }()
-	cfg := defaultSSHConfig()
-	cfg.Host = "127.0.0.1"
-	cfg.Port = ln.Addr().(*net.TCPAddr).Port
-	cfg.HostKeyFingerprint = ssh.FingerprintSHA256(signer.PublicKey())
+	cfg, result := loopbackLoad(t, func(input io.Reader) error {
+		want := archive.Bytes()
+		z, err := gzip.NewReader(input)
+		if err != nil {
+			return err
+		}
+		defer z.Close()
+		got, err := io.ReadAll(io.LimitReader(z, int64(len(want)+1)))
+		if err != nil {
+			return err
+		}
+		if !bytes.Equal(got, want) {
+			return fmt.Errorf("archive differs after transport")
+		}
+		return nil
+	})
 	m := newTestManager(d)
 	if _, err := m.StartTransfer(singleImage("fixture", "latest"), cfg, models.TransferOptions{Stream: true, Compress: true}); err != nil {
 		t.Fatal(err)
@@ -99,13 +96,56 @@ func TestStreamOverLoopback(t *testing.T) {
 	}
 }
 
-func receiveArchive(ln net.Listener, cfg *ssh.ServerConfig, want []byte) error {
+// Accept one authenticated docker load on a temporary loopback socket.
+func loopbackLoad(t *testing.T, load func(io.Reader) error) (sshclient.Config, <-chan error) {
+	t.Helper()
+	_, key, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	signer, err := ssh.NewSignerFromKey(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	password := uuid.NewString()
+	server := &ssh.ServerConfig{PasswordCallback: func(_ ssh.ConnMetadata, p []byte) (*ssh.Permissions, error) {
+		if string(p) != password {
+			return nil, fmt.Errorf("invalid fixture password")
+		}
+		return nil, nil
+	}}
+	server.AddHostKey(signer)
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	result := make(chan error, 1)
+	go func() {
+		defer close(result)
+		result <- receiveArchive(ln, server, load)
+	}()
+
+	t.Cleanup(func() {
+		ln.Close()
+		// Join the receiver even on early test failure, before removing the image.
+		for range result {
+		}
+	})
+	cfg := defaultSSHConfig()
+	cfg.Password = password
+	cfg.Host = "127.0.0.1"
+	cfg.Port = ln.Addr().(*net.TCPAddr).Port
+	cfg.HostKeyFingerprint = ssh.FingerprintSHA256(signer.PublicKey())
+	return cfg, result
+}
+
+func receiveArchive(ln net.Listener, cfg *ssh.ServerConfig, load func(io.Reader) error) error {
 	conn, err := ln.Accept()
 	if err != nil {
 		return err
 	}
 	defer conn.Close()
-	conn.SetDeadline(time.Now().Add(9 * time.Second))
+	conn.SetDeadline(time.Now().Add(30 * time.Second))
 	server, chans, reqs, err := ssh.NewServerConn(conn, cfg)
 	if err != nil {
 		return err
@@ -129,17 +169,8 @@ func receiveArchive(ln net.Listener, cfg *ssh.ServerConfig, want []byte) error {
 	if err := req.Reply(true, nil); err != nil {
 		return err
 	}
-	z, err := gzip.NewReader(ch)
-	if err != nil {
+	if err := load(ch); err != nil {
 		return err
-	}
-	defer z.Close()
-	got, err := io.ReadAll(io.LimitReader(z, int64(len(want)+1)))
-	if err != nil {
-		return err
-	}
-	if !bytes.Equal(got, want) {
-		return fmt.Errorf("archive differs after transport")
 	}
 	_, err = ch.SendRequest("exit-status", false, ssh.Marshal(struct{ Code uint32 }{0}))
 	return err

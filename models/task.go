@@ -55,6 +55,7 @@ type TaskStatus struct {
 // TransferOptions configures how images are transferred between hosts.
 type TransferOptions struct {
 	Stream           bool   `json:"stream"`
+	Resume           bool   `json:"resume"`
 	Compress         bool   `json:"compress"`
 	CompressFormat   string `json:"compressFormat"`
 	Concurrency      int    `json:"concurrency"`

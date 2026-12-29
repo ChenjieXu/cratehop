@@ -44,6 +44,9 @@ func NewManager(dockerMgr DockerManager, emitter EventEmitter, log *logger.Logge
 // StartTransfer begins transferring the given images to a remote host.
 // It returns the initial TaskStatus and an error if the transfer cannot be started.
 func (m *Manager) StartTransfer(images []models.ImageInfo, sshConfig sshclient.Config, options models.TransferOptions) (*models.TaskStatus, error) {
+	if options.Resume && options.Stream {
+		return nil, fmt.Errorf("resuming requires archive mode")
+	}
 	if options.UseSudo && options.Stream {
 		return nil, fmt.Errorf("streaming cannot use sudo: choose archive mode or disable sudo")
 	}

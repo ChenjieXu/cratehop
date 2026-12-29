@@ -21,32 +21,62 @@ func (j *imageJob) archive(ctx context.Context) (int, error) {
 	defer os.RemoveAll(dir)
 	name := j.archiveName()
 	temp := filepath.Join(dir, name)
-	if err := j.mgr.dockerMgr.SaveImageContext(ctx, j.name, temp, j.opts.Compress, nil); err != nil {
+	var digest string
+	if j.opts.Resume {
+		digest, err = j.saveVerified(ctx, temp)
+	} else {
+		err = j.mgr.dockerMgr.SaveImageContext(ctx, j.name, temp, j.opts.Compress, nil)
+	}
+	if err != nil {
 		return 1, fmt.Errorf("save image: %w", err)
 	}
 	j.progress(1, 100, 0, "Save complete")
 	if !checkPause(ctx, j.mgr) {
 		return 2, ctx.Err()
 	}
-	j.begin(2, models.TaskTransferring, "Connecting to remote")
-	c, err := j.connect(ctx)
-	if err != nil {
-		return 2, err
-	}
-	defer closeOnCancel(ctx, c)()
 	path := j.opts.RemotePath
 	if path == "" {
 		path = "/tmp"
 	}
 	remote := path + "/" + name
-	j.progress(2, 0, 0, "Uploading archive")
-	speed := speedMeter{last: time.Now()}
-	if err := c.UploadFile(temp, remote, func(n, total int64) {
-		if total > 0 {
-			j.progress(2, min(99, 100*float64(n)/float64(total)), speed.measure(n), "Uploading archive")
+	j.begin(2, models.TaskTransferring, "Connecting to remote")
+	for attempt := 0; ; attempt++ {
+		step, err := j.sendArchive(ctx, temp, remote, digest)
+		if err == nil || step != 2 || !j.opts.Resume || attempt >= 2 || !retryableUpload(err) {
+			return step, err
 		}
-	}); err != nil {
-		return 2, fmt.Errorf("upload file: %w", err)
+		j.mgr.logger.Warn("[%d] Interrupted upload, reconnecting (%d/2)", j.idx, attempt+1)
+		select {
+		case <-ctx.Done():
+			return 2, ctx.Err()
+		case <-time.After(time.Second << attempt):
+		}
+		if !checkPause(ctx, j.mgr) {
+			return 2, ctx.Err()
+		}
+	}
+}
+
+func (j *imageJob) sendArchive(ctx context.Context, temp, remote, digest string) (int, error) {
+	c, err := j.connect(ctx)
+	if err != nil {
+		return 2, err
+	}
+	defer closeOnCancel(ctx, c)()
+	if j.opts.Resume {
+		if err := j.uploadVerified(ctx, c, temp, remote, digest); err != nil {
+			return 2, fmt.Errorf("verified upload: %w", err)
+		}
+	} else {
+		j.progress(2, 0, 0, "Uploading archive")
+		speed := speedMeter{last: time.Now()}
+		if err := c.UploadFile(temp, remote, func(n, total int64) {
+			if total > 0 {
+				j.progress(2, min(99, 100*float64(n)/float64(total)), speed.measure(n), "Uploading archive")
+			}
+		}); err != nil {
+			return 2, fmt.Errorf("upload file: %w", err)
+		}
 	}
 	j.progress(2, 100, 0, "Upload complete")
 	os.Remove(temp)
