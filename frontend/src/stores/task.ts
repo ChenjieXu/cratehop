@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import { ref, computed, watch } from 'vue'
+import { ref, computed, watch, toRaw } from 'vue'
 import { formatDuration } from '../utils/format'
 import { models } from '../../wailsjs/go/models'
 import {
@@ -68,7 +68,7 @@ export const useTaskStore = defineStore('task', () => {
   let eventVersion = 0
   let listening = false
   // Native events may arrive before the initial snapshot crosses the Wails bridge.
-  let starting: Array<() => void> | undefined
+  let starting: { events: Array<() => void>, completion?: TaskCompletedData } | undefined
 
   function activeTask(id: string) {
     const task = tasksById.value.get(id)
@@ -87,7 +87,7 @@ export const useTaskStore = defineStore('task', () => {
   }
 
   function progress(data: TaskProgressData) {
-    if (starting) return void starting.push(() => progress(data))
+    if (starting) return void starting.events.push(() => progress(data))
     const task = activeTask(data?.taskId)
     if (!task) return
     eventVersion++
@@ -109,7 +109,7 @@ export const useTaskStore = defineStore('task', () => {
   }
 
   function changeStatus(data: TaskStatusChangedData) {
-    if (starting) return void starting.push(() => changeStatus(data))
+    if (starting) return void starting.events.push(() => changeStatus(data))
     const batch = taskStatus.value
     const task = activeTask(data?.taskId)
     if (!batch || !task) return
@@ -148,12 +148,61 @@ export const useTaskStore = defineStore('task', () => {
   }
 
   function failed(data: TaskFailedData) {
-    if (starting) return void starting.push(() => failed(data))
+    if (starting) return void starting.events.push(() => failed(data))
     const task = tasksById.value.get(data?.taskId)
     if (task) {
       eventVersion++
       task.error = data.error
     }
+  }
+
+  async function completed(data: TaskCompletedData) {
+    if (!data || history.value.some(record => record.id === data.taskId)) return
+    if (starting && taskStatus.value?.id !== data.taskId) {
+      starting.completion = data
+      return
+    }
+    const status = data.cancelledImages ? 'cancelled'
+      : !data.failedImages ? 'success'
+      : data.completedImages ? 'partial' : 'failed'
+    addHistoryRecord({
+      id: data.taskId,
+      time: new Date().toLocaleString(),
+      status,
+      host: taskStatus.value?.id === data.taskId ? target.value : '',
+      total: data.totalImages,
+      completed: data.completedImages,
+      failed: data.failedImages,
+      skipped: data.skippedImages,
+      cancelled: data.cancelledImages ?? 0,
+      duration: formatDuration(Math.round(data.duration)),
+    })
+    // StopTransfer may already have supplied the final snapshot.
+    if (taskStatus.value && (taskStatus.value.id !== data.taskId || !taskStatus.value.isRunning)) return
+    // Cancellation and inventory failures have no per-image events. Prefer the full native snapshot,
+    // but keep unfinished rows retryable if the bridge cannot deliver it.
+    await refreshStatus().catch(() => undefined)
+    const batch = taskStatus.value
+    if (!batch?.isRunning || batch.id !== data.taskId) return
+    if (data.inventoryError && data.failedImages === data.totalImages && data.totalImages === batch.totalImages) {
+      for (const task of batch.tasks) {
+        if (task.status !== 'pending') continue
+        task.status = 'failed'
+        task.error = data.inventoryError
+      }
+    } else if (data.cancelledImages && batch.totalImages - settled.value === data.cancelledImages) {
+      for (const task of batch.tasks) {
+        if (!terminal.has(task.status)) {
+          changeStatus({ taskId: task.id, imageName: task.imageName, oldStatus: task.status, newStatus: 'cancelled' })
+        }
+      }
+    }
+    batch.isRunning = false
+    batch.completedImages = data.completedImages
+    batch.skippedImages = data.skippedImages
+    batch.failedImages = data.failedImages
+    batch.cancelledImages = data.cancelledImages ?? 0
+    totalSpeed.value = 0
   }
 
   function initEventListeners() {
@@ -162,26 +211,7 @@ export const useTaskStore = defineStore('task', () => {
     EventsOn(EventTaskProgress, progress)
     EventsOn(EventTaskStatusChanged, changeStatus)
     EventsOn(EventTaskFailed, failed)
-
-    EventsOn(EventTaskCompleted, async (data: TaskCompletedData) => {
-      if (!data || history.value.some(record => record.id === data.taskId)) return
-      const status = data.cancelledImages ? 'cancelled'
-        : !data.failedImages ? 'success'
-        : data.completedImages ? 'partial' : 'failed'
-      addHistoryRecord({
-        id: data.taskId,
-        time: new Date().toLocaleString(),
-        status,
-        host: target.value,
-        total: data.totalImages,
-        completed: data.completedImages,
-        failed: data.failedImages,
-        skipped: data.skippedImages,
-        cancelled: data.cancelledImages ?? 0,
-        duration: formatDuration(Math.round(data.duration)),
-      })
-      await refreshStatus()
-    })
+    EventsOn(EventTaskCompleted, completed)
 
     EventsOn(EventLogMessage, (data: LogMessageData) => {
       if (data) {
@@ -191,7 +221,8 @@ export const useTaskStore = defineStore('task', () => {
           timestamp: data.timestamp ?? new Date().toISOString(),
         })
         if (logs.value.length > 500) {
-          logs.value = logs.value.slice(-500)
+          // Copy raw entries once instead of reading 500 reactive proxies per event.
+          logs.value = toRaw(logs.value).slice(-500)
         }
       }
     })
@@ -203,27 +234,20 @@ export const useTaskStore = defineStore('task', () => {
     options: models.TransferOptions,
     hostName = '',
   ) {
-    const queued: Array<() => void> = []
+    const queued: NonNullable<typeof starting> = { events: [] }
     starting = queued
-    const previous = target.value
-    target.value = hostName
     let initial: models.TaskStatus
     try {
       initial = await StartTransfer(hostId, images, options)
-    } catch (err) {
-      target.value = previous
-      throw err
     } finally {
       starting = undefined
     }
     stream.value = !!options.stream
-    if (history.value.some(record => record.id === initial.id)) {
-      await refreshStatus()
-      return
-    }
+    target.value = hostName
     requestId++
     taskStatus.value = initial
-    for (const event of queued) event()
+    for (const event of queued.events) event()
+    if (queued.completion?.taskId === initial.id) await completed(queued.completion)
   }
 
   async function stopTransfer() {
@@ -237,9 +261,9 @@ export const useTaskStore = defineStore('task', () => {
     const status = await GetTaskStatus()
     // A final snapshot supersedes late progress. Running snapshots must not
     // overwrite newer per-image events while crossing the native bridge.
-    if (status && request === requestId && (!status.isRunning || version === eventVersion)) {
-      taskStatus.value = status
-    }
+    if (!status || request !== requestId) return
+    if (status.isRunning && (version !== eventVersion || history.value.some(record => record.id === status.id))) return
+    taskStatus.value = status
   }
 
   async function fetchLogs() {

@@ -23,6 +23,7 @@ export interface TaskStatusChangedData {
 }
 
 export interface TaskCompletedData {
+  inventoryError?: string
   taskId: string
   totalImages: number
   completedImages: number

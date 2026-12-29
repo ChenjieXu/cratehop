@@ -268,3 +268,92 @@ it('clears a pending preview on disconnect and ignores its response', async () =
   await job
   expect(store.images[0].remoteExists).toBeUndefined()
 })
+
+const cancelled = { taskId: 'current', totalImages: 2, completedImages: 0, failedImages: 0,
+  skippedImages: 1, cancelledImages: 1, duration: 3 }
+
+it('keeps cancelled tasks retryable when the final snapshot fails', async () => {
+  const store = useTaskStore()
+  store.taskStatus = runningBatch()
+  listeners.get('TaskStatusChanged')!({ taskId: 'a', newStatus: 'skipped' })
+  listeners.get('TaskProgress')!({ taskId: 'b', step: 'transferring', progress: 61, speed: 400 })
+  vi.mocked(GetTaskStatus).mockRejectedValueOnce(new Error('bridge disconnected'))
+  await listeners.get('TaskCompleted')!(cancelled)
+  expect(store.isRunning).toBe(false)
+  expect(store.totalSpeed).toBe(0)
+  expect(store.settled).toBe(2)
+  expect(store.taskStatus.tasks[0].status).toBe('skipped')
+  expect(store.taskStatus.tasks[1]).toMatchObject({status:'cancelled', progress:61, speed:0})
+  expect(store.taskStatus.tasks[1].steps[2].status).toBe('cancelled')
+})
+
+it('replays fast completion once even when a stale running snapshot arrives', async () => {
+  const store = useTaskStore()
+  const pending = Promise.withResolvers<models.TaskStatus>()
+  vi.mocked(StartTransfer).mockReturnValueOnce(pending.promise)
+  vi.mocked(GetTaskStatus).mockResolvedValue(runningBatch())
+  const start = store.startTransfer('host', [], new models.TransferOptions({}), 'Target')
+  listeners.get('TaskStatusChanged')!({ taskId: 'a', newStatus: 'skipped' })
+  await listeners.get('TaskCompleted')!(cancelled)
+  pending.resolve(runningBatch())
+  await start
+  expect(GetTaskStatus).toHaveBeenCalledTimes(1)
+  expect(store.isRunning).toBe(false)
+  expect(store.taskStatus?.tasks.map(t => t.status)).toEqual(['skipped','cancelled'])
+  expect(store.history[0]).toMatchObject({ host: 'Target', status: 'cancelled' })
+})
+
+it('retains only the latest 500 ordered log events for large batches', () => {
+  const store = useTaskStore()
+  const log = listeners.get('LogMessage')!
+  for (let i = 0; i < 5000; i++) log({ message: String(i), timestamp: 'now' })
+  expect(store.logs).toHaveLength(500)
+  expect(store.logs[0].message).toBe('4500')
+  expect(store.logs[499].message).toBe('4999')
+})
+
+it('keeps a delayed completion on its original host while the next batch starts', async () => {
+  const store = useTaskStore()
+  store.target = 'First'
+  store.taskStatus = Object.assign(runningBatch(), { isRunning:false, skippedImages:1, cancelledImages:1 })
+  const pending = Promise.withResolvers<models.TaskStatus>()
+  vi.mocked(StartTransfer).mockReturnValueOnce(pending.promise)
+  const start = store.startTransfer('next', [], new models.TransferOptions({}), 'Second')
+  await listeners.get('TaskCompleted')!(cancelled)
+  pending.resolve(Object.assign(runningBatch(), { id:'next' }))
+  await start
+  expect(store.history[0].host).toBe('First')
+  expect(store.target).toBe('Second')
+  expect(store.isRunning).toBe(true)
+  expect(GetTaskStatus).not.toHaveBeenCalled()
+})
+
+const inventoryFailure = { ...cancelled, failedImages: 2, skippedImages: 0, cancelledImages: 0,
+  inventoryError: 'remote inventory unavailable: error 1' }
+
+it.each(['rejected', 'running'])('restores retryable inventory failures when the snapshot is %s', async mode => {
+  const store = useTaskStore()
+  store.taskStatus = runningBatch()
+  for (const task of store.taskStatus.tasks) task.status = 'pending'
+  if (mode === 'rejected') vi.mocked(GetTaskStatus).mockRejectedValueOnce(new Error('offline'))
+  else vi.mocked(GetTaskStatus).mockResolvedValueOnce(runningBatch())
+  await listeners.get('TaskCompleted')!(inventoryFailure)
+  expect(store.isRunning).toBe(false)
+  expect(store.settled).toBe(2)
+  for (const task of store.taskStatus.tasks) {
+    expect(task).toMatchObject({status: 'failed', error: inventoryFailure.inventoryError})
+    expect(task.steps.every(step => step.status === 'pending')).toBe(true)
+  }
+})
+
+it.each([
+  { ...inventoryFailure, taskId: 'old' },
+  { ...inventoryFailure, inventoryError: undefined },
+  { ...inventoryFailure, failedImages: 1, completedImages: 1 },
+])('does not infer inventory failures for unrelated or incomplete results %#', async event => {
+  const store = useTaskStore()
+  store.taskStatus = runningBatch()
+  store.taskStatus.tasks[0].status = 'pending'
+  await listeners.get('TaskCompleted')!(event)
+  expect(store.taskStatus.tasks[0].status).toBe('pending')
+})
