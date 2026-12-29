@@ -1,6 +1,6 @@
 site_name: CrateHop
 site_description: Plan, transfer and verify Docker images over SSH with CrateHop Desktop, CLI and the offline planner.
-site_url: https://chenjiexu.github.io/cratehop/
+site_url: https://cratehop.xiaolaohu.space/
 repo_url: https://github.com/ChenjieXu/cratehop
 repo_name: ChenjieXu/cratehop
 edit_uri: edit/main/docs/
@@ -52,7 +52,7 @@ nav:
   - Architecture: architecture.md
   - Changelog: CHANGELOG.md
   - Release guide: RELEASING.md
-  - All project docs: https://chenjiexu.github.io/docs/en/
+  - All project docs: https://docs.xiaolaohu.space/en/
 
 plugins:
   - search:
