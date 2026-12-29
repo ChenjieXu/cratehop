@@ -2,11 +2,13 @@ package sshclient
 
 import (
 	"context"
+	"crypto/ed25519"
 	"errors"
 	"fmt"
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"golang.org/x/crypto/ssh"
@@ -69,4 +71,40 @@ func ProbeHostKey(host string, port int, timeout time.Duration) (string, error) 
 		return string(observed), nil
 	}
 	return "", err
+}
+
+// Ask the same known_hosts matcher about the exact endpoint (including
+// hashed names and ports). KeyError.Want lists matching keys. This local
+// query only changes negotiation order; the real handshake still verifies
+// the presented key and rejects revocations and mismatches.
+func preferredHostKeys(check ssh.HostKeyCallback, addr string) []string {
+	probe, err := ssh.NewPublicKey(make(ed25519.PublicKey, ed25519.PublicKeySize))
+	if err != nil {
+		return nil
+	}
+	var keys *knownhosts.KeyError
+	if !errors.As(check(addr, &net.TCPAddr{}, probe), &keys) || len(keys.Want) == 0 {
+		return nil
+	}
+	preferred := make(map[string]bool)
+	for _, entry := range keys.Want {
+		switch kind := entry.Key.Type(); kind {
+		case ssh.KeyAlgoRSA:
+			preferred[ssh.KeyAlgoRSASHA256] = true
+			preferred[ssh.KeyAlgoRSASHA512] = true
+		default:
+			preferred[kind] = true
+		}
+	}
+	algos := ssh.SupportedAlgorithms().HostKeys
+	slices.SortStableFunc(algos, func(a, b string) int {
+		if preferred[a] == preferred[b] {
+			return 0
+		}
+		if preferred[a] {
+			return -1
+		}
+		return 1
+	})
+	return algos
 }

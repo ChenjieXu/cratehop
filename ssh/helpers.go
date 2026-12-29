@@ -1,6 +1,7 @@
 package sshclient
 
 import (
+	"fmt"
 	"strings"
 	"time"
 
@@ -53,8 +54,15 @@ func RunDocker(c commandRunner, binary, args, password string, allowSudo bool) (
 	if err == nil || !allowSudo || !strings.Contains(strings.ToLower(out), "permission denied") {
 		return out, err
 	}
-	if password != "" {
+	// Avoid sending a secret to Docker when cached credentials or
+	// NOPASSWD already allow this command. Never repeat a failed Docker load
+	// just because the caller supplied a password.
+	out, err = c.Execute("LC_ALL=C sudo -n -- " + cmd)
+	if err != nil && password != "" && strings.TrimSpace(out) == "sudo: a password is required" {
+		if strings.ContainsAny(password, "\r\n") {
+			return "", fmt.Errorf("sudo requires a single-line password")
+		}
 		return c.ExecuteWithInput("sudo -S -p '' -- "+cmd, password+"\n")
 	}
-	return c.Execute("sudo -n -- " + cmd)
+	return out, err
 }

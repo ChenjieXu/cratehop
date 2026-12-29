@@ -1,8 +1,11 @@
 package sshclient
 
 import (
+	"crypto/ecdsa"
 	"crypto/ed25519"
+	"crypto/elliptic"
 	"crypto/rand"
+	"encoding/pem"
 	"net"
 	"os"
 	"path/filepath"
@@ -123,5 +126,60 @@ func TestHostKeyBeforeAuthentication(t *testing.T) {
 		if _, err := os.Stat(filepath.Join(home, ".ssh", "known_hosts")); !os.IsNotExist(err) {
 			t.Fatal("unexpected trust file")
 		}
+	}
+}
+
+func TestKnownHostSelectionAndKeyPath(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	dir := filepath.Join(home, ".ssh")
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	ln, cfg := listenLocal(t)
+	ed := testSigner(t)
+	ecdsaKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := ssh.NewSignerFromKey(ecdsaKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := &ssh.ServerConfig{NoClientAuth: true}
+	server.AddHostKey(other)
+	server.AddHostKey(ed)
+	rawKey, err := ssh.MarshalPrivateKey(ecdsaKey, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "id"), pem.EncodeToMemory(rawKey), 0600); err != nil {
+		t.Fatal(err)
+	}
+	known := knownhosts.Line([]string{cfg.Host}, other.PublicKey()) + "\n" + knownhosts.Line([]string{knownhosts.HashHostname(knownhosts.Normalize(ln.Addr().String()))}, ed.PublicKey()) + "\n"
+	if err := os.WriteFile(filepath.Join(dir, "known_hosts"), []byte(known), 0600); err != nil {
+		t.Fatal(err)
+	}
+	go func() {
+		for {
+			conn, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			conn.SetDeadline(time.Now().Add(3 * time.Second))
+			ssh.NewServerConn(conn, server)
+			conn.Close()
+		}
+	}()
+	for _, mode := range []string{"password", "key"} {
+		cfg.AuthMethod = mode
+		cfg.KeyPath = "~/.ssh/id"
+		c, err := NewClient(cfg, logger.NewLogger(logger.ERROR))
+		if err != nil {
+			t.Errorf("%s: %v", mode, err)
+			continue
+		}
+		c.Close()
 	}
 }

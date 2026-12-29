@@ -881,7 +881,7 @@ func TestSudoOptIn(t *testing.T) {
 	for _, enabled := range []bool{false, true} {
 		m := newTestManager(&mockDockerManager{})
 		c := &mockSSHClient{executeHandler: func(cmd string) (string, error) {
-			if strings.HasPrefix(cmd, "sudo ") {
+			if strings.HasPrefix(cmd, "LC_ALL=C sudo ") {
 				return "", nil
 			}
 			return "permission denied", fmt.Errorf("denied")

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -30,6 +31,13 @@ func NewClientContext(ctx context.Context, cfg Config, log *logger.Logger) (*Cli
 	case "password":
 		authMethod = ssh.Password(cfg.Password)
 	case "key":
+		if strings.HasPrefix(cfg.KeyPath, "~/") || strings.HasPrefix(cfg.KeyPath, `~\`) {
+			home, err := os.UserHomeDir()
+			if err != nil {
+				return nil, fmt.Errorf("locate SSH private key: %w", err)
+			}
+			cfg.KeyPath = filepath.Join(home, cfg.KeyPath[2:])
+		}
 		keyData, err := os.ReadFile(cfg.KeyPath)
 		if err != nil {
 			return nil, fmt.Errorf("failed to read key file %s: %w", cfg.KeyPath, err)
@@ -55,6 +63,9 @@ func NewClientContext(ctx context.Context, cfg Config, log *logger.Logger) (*Cli
 	}
 
 	addr := address(cfg.Host, cfg.Port)
+	if cfg.HostKeyFingerprint == "" {
+		sshConfig.HostKeyAlgorithms = preferredHostKeys(check, addr)
+	}
 	log.Info("Connecting to SSH server at %s", addr)
 	client, err := dialSSH(ctx, addr, sshConfig)
 	if err != nil {
@@ -99,7 +110,7 @@ func (c *Client) TestConnection() error {
 		return fmt.Errorf("connection test failed: %w", err)
 	}
 	if strings.TrimSpace(output) != "ok" {
-		return fmt.Errorf("connection test returned unexpected output: %s", output)
+		return fmt.Errorf("connection test returned unexpected output")
 	}
 	return nil
 }

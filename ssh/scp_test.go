@@ -76,6 +76,9 @@ func scpClient(t *testing.T, receive func(ssh.Channel, string) error) *Client {
 				return err
 			}
 			stream.SendRequest("exit-status", false, binary.BigEndian.AppendUint32(nil, 0))
+			// Let the peer finish reading the channel before tearing down TCP.
+			stream.Close()
+			s.Wait()
 			return nil
 		}()
 	}()
