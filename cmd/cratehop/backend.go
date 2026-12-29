@@ -1,0 +1,187 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"os"
+	"os/signal"
+	"strconv"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+	"unicode"
+
+	"github.com/chenjiexu/cratehop/config"
+	"github.com/chenjiexu/cratehop/docker"
+	"github.com/chenjiexu/cratehop/events"
+	"github.com/chenjiexu/cratehop/logger"
+	"github.com/chenjiexu/cratehop/models"
+	"github.com/chenjiexu/cratehop/service"
+	"github.com/chenjiexu/cratehop/transfer"
+)
+
+func (c cli) doctor(ctx context.Context) int {
+	host := os.Getenv("DOCKER_HOST")
+	if host != "" && !strings.HasPrefix(host, "unix:///") && !strings.HasPrefix(host, "npipe:////./pipe/") {
+		fmt.Fprintln(c.diag, "Docker: skipped a non-local endpoint.")
+		return 1
+	}
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	d, err := docker.NewManager(logger.NewLogger(logger.ERROR))
+	if err == nil {
+		defer d.Close()
+		err = d.PingContext(ctx)
+	}
+	if ctx.Err() == context.Canceled {
+		return 130
+	}
+	if err != nil {
+		fmt.Fprintln(c.diag, "Docker: unavailable. Check the local engine and socket permissions.")
+		return 1
+	}
+	fmt.Fprintln(c.out, "Docker: ready.")
+	return 0
+}
+
+func (c cli) hosts() int {
+	cfg, err := config.Load()
+	if err != nil {
+		fmt.Fprintln(c.diag, "Cannot read saved hosts. Check the desktop configuration.")
+		return 1
+	}
+	if len(cfg.Hosts) == 0 {
+		fmt.Fprintln(c.diag, "No saved hosts. Add a host in CrateHop Desktop.")
+		return 0
+	}
+	for _, h := range cfg.Hosts {
+		fmt.Fprintf(c.out, "%s\t%s\n", display(h.ID), display(h.Name))
+	}
+	return 0
+}
+
+func display(text string) string {
+	if strings.IndexFunc(text, unicode.IsControl) >= 0 {
+		return strconv.Quote(text)
+	}
+	return text
+}
+
+// Never choose a host by position or allow a name to shadow another host's ID.
+func hostID(hosts []models.Host, selector string) string {
+	if selector == "" {
+		return ""
+	}
+	var id string
+	for _, h := range hosts {
+		if h.ID == selector || h.Name == selector {
+			if id != "" || h.ID == "" {
+				return ""
+			}
+			id = h.ID
+		}
+	}
+	count := 0
+	for _, h := range hosts {
+		if h.ID == id {
+			count++
+		}
+	}
+	if count != 1 {
+		return ""
+	}
+	return id
+}
+
+func (c cli) transfer(ctx context.Context, host string, images []models.ImageInfo, opts models.TransferOptions) int {
+	cfg, err := config.Load()
+	if err != nil {
+		fmt.Fprintln(c.diag, "Cannot read saved hosts. Check the desktop configuration.")
+		return 1
+	}
+	id := hostID(cfg.Hosts, host)
+	if id == "" {
+		fmt.Fprintln(c.diag, "Host missing or ambiguous. Run cratehop hosts and choose a unique ID.")
+		return 2
+	}
+	log := logger.NewLogger(logger.ERROR)
+	d, err := docker.NewManager(log)
+	if err != nil {
+		fmt.Fprintln(c.diag, "Cannot initialize Docker. Run cratehop doctor.")
+		return 1
+	}
+	defer d.Close()
+	progress := &reporter{out: c.diag, done: make(chan events.TaskCompletedData, 1)}
+	mgr := transfer.NewManager(d, progress, log)
+	ssh := service.NewSSHService(service.NewHostService(cfg, log), log)
+	svc := service.NewTransferService(mgr, ssh)
+	if ctx.Err() != nil {
+		return 130
+	}
+	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if _, err := svc.StartTransfer(id, images, opts); err != nil {
+		fmt.Fprintln(c.diag, "Cannot start transfer. Check saved credentials and transfer options.")
+		return 1
+	}
+	select {
+	case result := <-progress.done:
+		return c.summary(result)
+	case <-ctx.Done():
+		shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := mgr.Shutdown(shutdown); err != nil {
+			fmt.Fprintln(c.diag, "Shutdown timed out. Temporary archives may remain.")
+		} else {
+			fmt.Fprintln(c.diag, "Transfer cancelled.")
+		}
+		return 130
+	}
+}
+
+func (c cli) summary(result events.TaskCompletedData) int {
+	fmt.Fprintf(c.out, "Completed %d, skipped %d, failed %d, cancelled %d\n", result.CompletedImages, result.SkippedImages, result.FailedImages, result.CancelledImages)
+	if result.CancelledImages != 0 {
+		return 130
+	}
+	if result.FailedImages != 0 {
+		return 1
+	}
+	return 0
+}
+
+// Only render validated image names and known status values. Remote command
+// output and log messages can contain sensitive connection details.
+type reporter struct {
+	mu   sync.Mutex
+	out  io.Writer
+	done chan events.TaskCompletedData
+}
+
+func (r *reporter) EmitTaskProgress(events.TaskProgressData) {}
+func (r *reporter) EmitTaskFailed(data events.TaskFailedData) {
+	hint := "Check the last transfer stage and host configuration."
+	switch {
+	case strings.Contains(data.Error, "host key verification failed"):
+		hint = "Verify the SSH host key independently before updating trust."
+	case strings.Contains(data.Error, "SSH connect"):
+		hint = "Check SSH connectivity and credentials."
+	case strings.Contains(data.Error, "checksum mismatch"):
+		hint = "Archive verification failed. Retry the transfer."
+	case strings.Contains(data.Error, "remote docker load"):
+		hint = "Check remote Docker access and disk space."
+	case strings.Contains(data.Error, "pull image"):
+		hint = "Check the tag and local registry access."
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	fmt.Fprintf(r.out, "%s\t%s\n", data.ImageName, hint)
+}
+func (r *reporter) EmitTaskStatusChanged(data events.TaskStatusChangedData) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	fmt.Fprintf(r.out, "%s\t%s\n", data.ImageName, data.NewStatus)
+}
+func (r *reporter) EmitTaskCompleted(data events.TaskCompletedData) { r.done <- data }
