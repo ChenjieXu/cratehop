@@ -1,5 +1,5 @@
 # Run from the repository root with GNU Make and a POSIX shell.
-.PHONY: setup bindings frontend check race build live cli planner release-check candidate
+.PHONY: setup bindings frontend check race build smoke live cli planner release-check candidate
 
 PYTHON ?= python3
 CANDIDATE_DIR ?= build/bin/candidate
@@ -46,6 +46,17 @@ endif
 
 build: frontend
 	wails build -m -s -skipbindings -skipembedcreate -nosyncgomod -trimpath $(WAILS_FLAGS)
+
+# Run in a desktop session, or use xvfb-run -a make smoke on Linux.
+SMOKE_TAGS := production,desktop
+ifeq ($(GOOS_HOST),linux)
+SMOKE_TAGS := $(SMOKE_TAGS),webkit2_41
+endif
+ifeq ($(GOOS_HOST),darwin)
+smoke: export CGO_LDFLAGS += -framework UniformTypeIdentifiers
+endif
+smoke: frontend
+	go test -v -count=1 -tags "$(SMOKE_TAGS)" -run '^TestDesktopBridge$$' . -args -desktop-smoke
 
 # Opt in with an explicit local Unix socket. Creates and removes one random tag.
 live:

@@ -2,6 +2,7 @@ package main
 
 import (
 	"embed"
+	"os"
 
 	"github.com/wailsapp/wails/v2"
 	"github.com/wailsapp/wails/v2/pkg/options"
@@ -12,8 +13,13 @@ import (
 var assets embed.FS
 
 func main() {
-	app := NewApp()
+	if err := wails.Run(desktopOptions(NewApp())); err != nil {
+		println("Error:", err.Error())
+		os.Exit(1)
+	}
+}
 
+func desktopOptions(app *App) *options.App {
 	cfg := app.cfg
 	width := cfg.Window.Width
 	if width <= 0 {
@@ -24,7 +30,7 @@ func main() {
 		height = 768
 	}
 
-	err := wails.Run(&options.App{
+	return &options.App{
 		Title:    "CrateHop",
 		Width:    width,
 		Height:   height,
@@ -38,9 +44,5 @@ func main() {
 		Bind: []interface{}{
 			app,
 		},
-	})
-
-	if err != nil {
-		println("Error:", err.Error())
 	}
 }

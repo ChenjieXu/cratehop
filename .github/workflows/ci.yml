@@ -77,6 +77,21 @@ jobs:
           cd frontend
           npm test
           npm run build
+      - name: Exercise a real window and the native manifest parser
+        timeout-minutes: 5
+        run: |
+          tags=production,desktop
+          runner=()
+          case "$RUNNER_OS" in
+            Linux)
+              tags+=,webkit2_41
+              runner=(xvfb-run -a)
+              export LIBGL_ALWAYS_SOFTWARE=1
+              ;;
+            macOS) export CGO_LDFLAGS="$CGO_LDFLAGS -framework UniformTypeIdentifiers" ;;
+          esac
+          "${runner[@]}" go test -v -count=1 -tags "$tags" -run '^TestDesktopBridge$' . -args -desktop-smoke | tee "$RUNNER_TEMP/smoke.log"
+          grep -q 'Native desktop passed:' "$RUNNER_TEMP/smoke.log"
       - name: Check Go formatting and run race detector
         if: runner.os == 'Linux'
         run: |

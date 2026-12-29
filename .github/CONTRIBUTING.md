@@ -26,6 +26,7 @@ Make sure the Go binary directory is on your PATH. Resolve any missing native bu
 | `make frontend` | Generate bindings, type-check Vue and build production assets. |
 | `make check` | Build frontend assets, check Go formatting and module integrity, run vet, Go tests and Vitest. |
 | `make race` | Run Go tests with the race detector on a supported native toolchain. |
+| `make smoke` | Open the native desktop with temporary settings. Preview, cancel and import a sample, then check filtering, selection and the no-host guard. Use `xvfb-run -a make smoke` on headless Linux with WebKitGTK 4.1. |
 | `make live` | Optional [local Docker round trip](../docs/architecture.md#verification). Requires an explicit Unix socket, the Docker CLI, a POSIX host and race detector support. |
 | `make build` | Build the native application in `build/bin/`. |
 

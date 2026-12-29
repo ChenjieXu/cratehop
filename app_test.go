@@ -1,9 +1,13 @@
 package main
 
 import (
+	"context"
 	"crypto/ed25519"
 	"crypto/rand"
+	_ "embed"
 	"errors"
+	"flag"
+	"fmt"
 	"net"
 	"os"
 	"path/filepath"
@@ -15,6 +19,8 @@ import (
 	"github.com/chenjiexu/cratehop/internal/config"
 	"github.com/chenjiexu/cratehop/internal/models"
 	"github.com/chenjiexu/cratehop/internal/service"
+	"github.com/wailsapp/wails/v2"
+	"github.com/wailsapp/wails/v2/pkg/runtime"
 	"github.com/zalando/go-keyring"
 	"golang.org/x/crypto/ssh"
 )
@@ -203,5 +209,63 @@ func TestConfigLoadFailureGuardsWrites(t *testing.T) {
 	}
 	if err := a.DeleteHost(saved.ID); err != nil {
 		t.Fatal(err)
+	}
+}
+
+//go:embed scripts/desktop-smoke.js
+var desktopSmokeJS string
+
+var desktopSmoke = flag.Bool("desktop-smoke", false, "exercise a native window with temporary settings")
+
+// Cocoa must start on the main thread, before testing launches goroutines.
+func TestMain(m *testing.M) {
+	flag.Parse()
+	if *desktopSmoke {
+		if err := smokeDesktop(); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		fmt.Println("Native desktop passed: preview, cancel, import, filter, select, no-host guard")
+	}
+	os.Exit(m.Run())
+}
+
+func smokeDesktop() error {
+	home, err := os.MkdirTemp("", "cratehop-smoke-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(home)
+	for _, key := range []string{"HOME", "APPDATA", "USERPROFILE", "WEBVIEW2_USER_DATA_FOLDER"} {
+		if err := os.Setenv(key, home); err != nil {
+			return err
+		}
+	}
+	keyring.MockInit()
+	opts := desktopOptions(NewApp())
+	result := make(chan string, 1)
+	opts.OnDomReady = func(ctx context.Context) {
+		runtime.EventsOnce(ctx, "SmokeFinished", func(data ...any) {
+			result <- fmt.Sprint(data...)
+			runtime.Quit(ctx)
+		})
+		runtime.WindowExecJS(ctx, desktopSmokeJS)
+	}
+	timer := time.AfterFunc(45*time.Second, func() {
+		fmt.Fprintln(os.Stderr, "Native desktop timed out")
+		os.Exit(1)
+	})
+	defer timer.Stop()
+	if err := wails.Run(opts); err != nil {
+		return err
+	}
+	select {
+	case report := <-result:
+		if report != "ok" {
+			return fmt.Errorf("native desktop: %s", report)
+		}
+		return nil
+	default:
+		return errors.New("native window closed before completing the checks")
 	}
 }
