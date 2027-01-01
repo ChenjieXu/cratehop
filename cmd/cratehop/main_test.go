@@ -276,3 +276,29 @@ func TestReporterInventoryFailure(t *testing.T) {
 		t.Errorf("unexpected inventory diagnostic: %q", buf.String())
 	}
 }
+
+func TestPlanBooleanSyntax(t *testing.T) {
+	if code, out, diag := invoke(t, "", "plan", "--json", "false", "nginx"); code != 2 || out != "" || !strings.Contains(diag, "--json=false") {
+		t.Fatalf("ambiguous plan: %d %q %q", code, out, diag)
+	}
+	for _, args := range [][]string{{"plan", "--json", "--", "false"}, {"plan", "--json=false", "false"}} {
+		if code, out, diag := invoke(t, "", args...); code != 0 || !strings.Contains(out, "false:latest") || diag != "" {
+			t.Errorf("explicit plan %q: %d %q %q", args, code, out, diag)
+		}
+	}
+}
+
+func TestBatchRejectsEmptyOrRepeatedFile(t *testing.T) {
+	for _, prefix := range [][]string{{"plan"}, {"send", "--host", "lab", "--yes"}} {
+		for _, inputs := range [][]string{{"--file=", "alpine"}, {"--file", "first.txt", "--file", "-"}} {
+			var diag bytes.Buffer
+			c := cli{in: strings.NewReader("nginx"), out: io.Discard, diag: &diag, send: func(context.Context, string, []models.ImageInfo, models.TransferOptions) int {
+				t.Fatal("unexpected transfer")
+				return 0
+			}}
+			if code := c.run(t.Context(), append(prefix, inputs...)); code != 2 || !strings.Contains(diag.String(), "--file") {
+				t.Errorf("%q %q: %d %q", prefix, inputs, code, &diag)
+			}
+		}
+	}
+}

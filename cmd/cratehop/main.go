@@ -71,7 +71,16 @@ func (c cli) run(ctx context.Context, args []string) int {
 func (c cli) batch(ctx context.Context, cmd string, args []string) int {
 	flags := flag.NewFlagSet(cmd, flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
-	file := flags.String("file", "", "read a manifest from PATH, or - for stdin")
+	var file string
+	var fileErr error
+	flags.Func("file", "read a manifest from `PATH`, or - for stdin", func(path string) error {
+		if file != "" || path == "" {
+			fileErr = errors.New("Use --file once with a nonempty path or - for stdin.")
+			return fileErr
+		}
+		file = path
+		return nil
+	})
 	var asJSON, yes, keep bool
 	var host string
 	var opts models.TransferOptions
@@ -96,6 +105,10 @@ func (c cli) batch(ctx context.Context, cmd string, args []string) int {
 			flags.PrintDefaults()
 			return 0
 		}
+		if fileErr != nil {
+			fmt.Fprintln(c.diag, fileErr)
+			return 2
+		}
 		fmt.Fprintf(c.diag, "Invalid arguments. Run cratehop %s --help.\n", cmd)
 		return 2
 	}
@@ -114,17 +127,17 @@ func (c cli) batch(ctx context.Context, cmd string, args []string) int {
 			fmt.Fprintln(c.diag, "Use an absolute remote directory.")
 			return 2
 		}
-		if name := separatedBoolean(flags, args); name != "" {
-			fmt.Fprintf(c.diag, "Use --%s=true or --%s=false. Put -- before a literal boolean image name.\n", name, name)
-			return 2
-		}
 		opts.CleanupAfterLoad = !keep && !opts.Stream
 	}
-	if (*file == "") == (flags.NArg() == 0) {
+	if name := separatedBoolean(flags, args); name != "" {
+		fmt.Fprintf(c.diag, "Use --%s=true or --%s=false. Put -- before a literal boolean image name.\n", name, name)
+		return 2
+	}
+	if (file == "") == (flags.NArg() == 0) {
 		fmt.Fprintln(c.diag, "Choose one input: --file PATH, --file -, or image arguments.")
 		return 2
 	}
-	batch, code := c.manifest(*file, flags.Args())
+	batch, code := c.manifest(file, flags.Args())
 	if code != 0 {
 		return code
 	}
