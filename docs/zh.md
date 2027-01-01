@@ -22,6 +22,21 @@
 
 桌面版支持 Apple 芯片的 macOS 13 及以上、Windows x64 和 Linux x64。macOS 包采用临时签名，未经 Apple 公证。Windows 包未签名。Linux 需要 GTK 3 和 WebKitGTK 4.1。命令行版另提供 Intel Mac、Windows ARM64 和 Linux ARM64 压缩包。
 
+### Homebrew
+
+macOS 和 Linux 的 arm64、x86-64 工作站可以通过 Homebrew 安装命令行版。
+
+```sh
+brew tap chenjiexu/cratehop https://github.com/ChenjieXu/cratehop.git
+brew install --formula chenjiexu/cratehop/cratehop
+cratehop version
+cratehop plan --json alpine alpine:latest
+```
+
+离线检查应得到一个 `alpine:latest` 和一条重复记录。下文请用 `cratehop` 替换 `./cratehop`，用自己的清单路径替换源码或压缩包内的 `examples/images.txt`。
+
+升级时依次运行 `brew update` 和 `brew upgrade chenjiexu/cratehop/cratehop`。卸载用 `brew uninstall --formula chenjiexu/cratehop/cratehop`，不再使用时可运行 `brew untap chenjiexu/cratehop` 移除仓库。
+
 ## 用一个镜像验证传输
 
 1. **添加主机。** 选择一台有权管理的测试机，确认它能运行 Docker 和 POSIX shell。填写 SSH 地址、端口、用户和认证方式。已有可信的 `~/.ssh/known_hosts` 记录时可留空指纹。也可点「预览指纹」，通过服务器控制台或管理员独立核对后再确认。指纹不符时请停止。

@@ -16,7 +16,7 @@ Move Docker images from your workstation to a server that can accept SSH connect
 | --- | --- | --- |
 | Clean up a list before sharing it | [Offline planner](https://github.com/ChenjieXu/cratehop/releases/download/v0.4.0/CrateHop-0.4.0-planner.html) | A browser with WebAssembly support |
 | Select local images and set up a destination | [Desktop](desktop.md) | A matching desktop build, Docker and an SSH account on the destination |
-| Check a list in a script or reuse a saved host | [CLI](cli.md) | The CLI archive for your workstation. Only transfers need a host. |
+| Check a list in a script or reuse a saved host | [CLI](cli.md) | [Homebrew](cli.md#homebrew) or a CLI archive. Only transfers need a host. |
 
 ## Try the offline planner
 

@@ -1,0 +1,68 @@
+name: Homebrew CLI
+
+on:
+  pull_request:
+    paths: ['Formula/**', 'scripts/homebrew.py', '.github/workflows/homebrew.yml']
+  push:
+    branches: [main]
+    paths: ['Formula/**', 'scripts/homebrew.py', '.github/workflows/homebrew.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  install:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, macos-15-intel, ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: '1'
+      HOMEBREW_NO_ANALYTICS: '1'
+      HOMEBREW_NO_INSTALL_CLEANUP: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check all formula targets against the public archives
+        if: matrix.os == 'macos-latest'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$(sed -nE 's|^ +url ".*/releases/download/(v[0-9]+\.[0-9]+\.[0-9]+)/.*"$|\1|p' Formula/cratehop.rb | sort -u)
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          commit=$(gh api "repos/$GITHUB_REPOSITORY/commits/$tag" --jq .sha)
+          gh release download "$tag" --dir "$RUNNER_TEMP/downloads"
+          python3 -B scripts/homebrew.py "$RUNNER_TEMP/downloads" --tag "$tag" --commit "$commit"
+      - name: Install, test and remove the CLI
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"
+          fi
+          tap=chenjiexu/cratehop
+          formula=$tap/cratehop
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            brew tap "$tap" https://github.com/ChenjieXu/cratehop.git
+          else
+            git switch -c check-formula
+            brew tap "$tap" "file://$GITHUB_WORKSPACE"
+          fi
+          cmp Formula/cratehop.rb "$(brew --repository "$tap")/Formula/cratehop.rb"
+          brew install --formula "$formula"
+          brew test "$formula"
+          cratehop version
+          printf 'alpine\nalpine:latest\n' | cratehop plan --file - --json |
+            python3 -c 'import json,sys; p=json.load(sys.stdin); assert p == {"images":["alpine:latest"], "duplicates":1, "issues":[]}'
+          if [[ "$RUNNER_OS" == macOS && "$RUNNER_ARCH" == ARM64 ]]; then
+            brew style --formula "$formula"
+            brew audit --strict --formula "$formula"
+          fi
+          brew uninstall --formula "$formula"
+          brew untap "$tap"
+          test ! -e "$(brew --prefix)/bin/cratehop"
+          test ! -L "$(brew --prefix)/bin/cratehop"

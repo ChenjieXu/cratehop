@@ -10,6 +10,19 @@
 
 [Choose a package for your OS and CPU](https://cratehop.xiaolaohu.space/#get-the-right-package) · [Verify, upgrade or roll back](docs/index.md#upgrade-and-roll-back)
 
+## Install the CLI with Homebrew
+
+On macOS or Linux (arm64 or x86-64), install the CLI from this repository and try an offline plan. The last command should report one image and one duplicate.
+
+```sh
+brew tap chenjiexu/cratehop https://github.com/ChenjieXu/cratehop.git
+brew install --formula chenjiexu/cratehop/cratehop
+cratehop version
+cratehop plan --json alpine alpine:latest
+```
+
+Use `cratehop` in place of `./cratehop` below. The [CLI guide](docs/cli.md#homebrew) covers updates and removal. For the desktop app, use the downloads above.
+
 ## Try it without a Docker daemon
 
 **[Download the offline planner](https://github.com/ChenjieXu/cratehop/releases/download/v0.4.0/CrateHop-0.4.0-planner.html)** · [What changed](docs/CHANGELOG.md) · [Build and verify packages](docs/RELEASING.md)
