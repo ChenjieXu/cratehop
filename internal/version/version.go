@@ -1,4 +1,4 @@
-// Package version identifies the source preview independently of the GUI.
+// Package version identifies the release shared by the CLI and desktop.
 package version
 
-const Version = "0.3.1"
+const Version = "0.4.0"

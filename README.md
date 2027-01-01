@@ -2,9 +2,9 @@
 
 **Move Docker images over SSH to a server that cannot reach a registry.** Select images on your workstation, review the destination and load them on a Linux server, NAS or edge device. Stream straight into Docker or resume interrupted archive uploads.
 
-[简体中文](README.zh-CN.md) · [Documentation](https://cratehop.xiaolaohu.space/) · [Download v0.3.0](https://github.com/ChenjieXu/cratehop/releases/tag/v0.3.0) · [CLI](docs/cli.md) · [Troubleshooting](docs/troubleshooting.md) · [Architecture](docs/architecture.md) · [Contributing](.github/CONTRIBUTING.md) · [Security](.github/SECURITY.md) · [MIT](LICENSE)
+[简体中文](README.zh-CN.md) · [Documentation](https://cratehop.xiaolaohu.space/) · [Download v0.4.0](https://github.com/ChenjieXu/cratehop/releases/tag/v0.4.0) · [CLI](docs/cli.md) · [Troubleshooting](docs/troubleshooting.md) · [Architecture](docs/architecture.md) · [Contributing](.github/CONTRIBUTING.md) · [Security](.github/SECURITY.md) · [MIT](LICENSE)
 
-> **Version note** — In v0.3.0, a failed remote listing can let a transfer continue with **Skip existing** enabled. If you need to preserve remote tags, build the [0.3.1 preview](docs/CHANGELOG.md) from `main`. It stops before sending if the list is unavailable or invalid.
+> **Upgrading from v0.3.0?** That version can send images after a failed inventory check even with skipping enabled. In v0.4.0, **Skip existing** stops the batch if the remote tag list is unavailable or invalid. [Review the changes](docs/CHANGELOG.md) before using saved hosts.
 
 ![CrateHop with four selected images and the destination inventory, using example data](docs/screenshots/dark.png)
 
@@ -12,7 +12,7 @@
 
 ## Try it without a Docker daemon
 
-**[Download the offline planner](https://github.com/ChenjieXu/cratehop/releases/download/v0.3.0/CrateHop-0.3.0-planner.html)** · [What changed](docs/CHANGELOG.md) · [Build and verify packages](docs/RELEASING.md)
+**[Download the offline planner](https://github.com/ChenjieXu/cratehop/releases/download/v0.4.0/CrateHop-0.4.0-planner.html)** · [What changed](docs/CHANGELOG.md) · [Build and verify packages](docs/RELEASING.md)
 
 | Start with | What to try |
 | --- | --- |
@@ -77,6 +77,8 @@ Launch the native app under `build/bin`. The first build requires network access
 ## Reuse a saved host from the terminal
 
 Run `./cratehop doctor` for a local Docker ping and `./cratehop hosts` to find a saved destination. Review `./cratehop send --help` before sending. The [CLI guide](docs/cli.md) covers confirmation, exit codes and cancellation. Loading may replace remote tags. In the CLI, skipping existing tags requires `--skip-existing`.
+
+For long batches, add `--retry-file remaining-01.txt` to `send` with a **new, private path**. Only completed or skipped entries become comments. Inspect the rest offline with `./cratehop plan --file remaining-01.txt`, then check the remote tags before [retrying](docs/cli.md#retry-unconfirmed-images). A lost acknowledgement can leave an already loaded image on the list.
 
 ## Compatibility
 

@@ -1,6 +1,6 @@
 # Reviewing a CrateHop release
 
-The build produces local preview packages. Publication is a separate maintainer decision. Keep unreleased work labeled as a preview in the changelog.
+Prepare **v0.4.0** from one reviewed commit. A local candidate or a CI artifact does not publish a tag. Use [the release page](https://github.com/ChenjieXu/cratehop/releases/tag/v0.4.0) for public downloads once the release is live.
 
 ## Prepare the tree
 
@@ -69,12 +69,19 @@ python3 -B scripts/release.py verify-release downloads --tag "v$version" --commi
 
 The tag is an expected name only. These commands create no tag or public release. Review the 13 files inside `downloads/` individually. Do not publish the outer workflow artifact or the single-platform candidate manifests. Each new asset records its build target and either the GitHub Actions run or a local build. Older candidates without origin metadata are marked `unknown`. Keep the workflow run link with your review notes. Smoke-test each cross-built CLI on its target system.
 
+## Review the v0.4.0 handoff
+
+- Confirm that `python3 -B scripts/release.py check` and the extracted CLI's `version` command both print `0.4.0`. The Git tag includes the leading `v`. Archive names use `CrateHop-0.4.0-` without it.
+- Test [retry manifests](cli.md#retry-unconfirmed-images) on a disposable host. Use a fresh output file per attempt. Check completed and skipped comments, an interrupted transfer and refusal to overwrite an existing file. Keep private image names out of public logs.
+- For the reviewed tag and commit, attach the 13 individual files from the consolidated directory. Keep the source ZIP and planner from the Linux x64 candidate. Never mix in a single-platform manifest. Include the v0.3.0 inventory warning, platform signing limits and checksum instructions in the release notes.
+- After publication, check the [package table](index.md#get-the-right-package) and the [Chinese guide](zh.md) against the uploaded names. Confirm that the public tag resolves to the same reviewed commit before comparing bytes.
+
 ## Verify public downloads
 
 The candidate verifier expects one target. The public release combines six CLI archives, three desktop archives (Apple silicon, Linux x64 and Windows x64), the source ZIP and the offline planner. Download all 13 assets, including the two manifests, into an empty directory. Run from the current checkout with GitHub CLI and Python 3.10+.
 
 ```sh
-tag=v0.3.0
+tag=v0.4.0
 commit=$(gh api "repos/ChenjieXu/cratehop/commits/$tag" --jq .sha)
 gh release download "$tag" --repo ChenjieXu/cratehop --dir downloads
 python3 -B scripts/release.py verify-release downloads --tag "$tag" --commit "$commit"

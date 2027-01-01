@@ -4,7 +4,7 @@
 
 ## English
 
-**Check your version.** The inventory stop and single-document configuration checks below apply to the 0.3.1 source preview. The v0.3.0 download can continue sending on an inventory error even when skipping is enabled.
+**Check your version.** These steps describe v0.4.0. If you roll back to v0.3.0, an inventory failure may still allow transfers with skipping enabled.
 
 ### Narrow down the failure
 
@@ -30,8 +30,9 @@ The [offline example](https://github.com/ChenjieXu/cratehop/blob/main/examples/i
 
 ### Recover without losing data
 
+- **Cannot create or update `--retry-file`.** Use a new path in a writable private directory. A creation failure stops the batch before sending. An update error may leave acknowledged images active in the manifest. Compare the original list with the destination before [retrying](cli.md#retry-unconfirmed-images). Keep both lists private.
 - **Interrupted upload.** Check destination disk space and whether Docker already loaded the image before retrying. Streams and ordinary SCP uploads start over. For verified resume, retry with the same account, directory and gzip setting. Reuse requires byte-identical exports. Inspect the exact `.cratehop-<digest>/data.part`, `lock`, `cratehop-*.tar` or `cratehop-*.tar.gz` involved. Never remove a lock while a writer might be active. See [verified resume](architecture.md#verified-resume).
-- **Another window is saving (0.3.1 preview).** Wait for it to finish, then retry. If the configuration changed, use **Settings → Reload** and verify the destination. The local `.config.lock` file can stay after closing the app. The operating system releases the lock on exit. For an invalid host ID, restore a backup containing a distinct nonempty ID for each host. A replacement ID will not find a password stored under the original one.
+- **Another window is saving.** Wait for it to finish, then retry. If the configuration changed, use **Settings → Reload** and verify the destination. The local `.config.lock` file can stay after closing the app. The operating system releases the lock on exit. For an invalid host ID, restore a backup containing a distinct nonempty ID for each host. A replacement ID will not find a password stored under the original one.
 - **Changes disabled.** Back up `config.yaml` from the [configuration directory](architecture.md#local-storage). Check read permissions, ensure the file contains one YAML document and verify field types or restore a known-good copy. Choose **Settings → Reload**, then verify the host list before editing. Keep the original host IDs so saved credentials still match.
 
 ### Report a reproducible bug
@@ -42,7 +43,7 @@ Use the [bug template](https://github.com/ChenjieXu/cratehop/blob/main/.github/I
 
 ## 简体中文
 
-**先确认版本。** 下文的远端清单失败即停止、拒绝加载多文档配置两项检查适用于 0.3.1 源码预览版。v0.3.0 下载包启用跳过后，清单读取失败仍有可能继续传输。
+**先确认版本。** 以下说明适用于 v0.4.0。若回退到 v0.3.0，启用跳过后清单读取失败仍有可能继续传输。
 
 ### 定位失败阶段
 
@@ -68,8 +69,9 @@ cratehop doctor
 
 ### 中断与配置恢复
 
+- **无法创建或更新 `--retry-file`。** 在可写的私有目录指定新的文件名。创建失败时不会发送。更新失败时，已完成的条目可能仍未被注释，请先核对原始清单和远端镜像，再决定是否[补发](cli.md#retry-unconfirmed-images)。不要在公开问题中附上清单。
 - **上传中断。** 重试前检查目标机剩余空间和镜像是否已加载。流式传输与普通 SCP 需要从头开始。启用校验续传后，重试时保持账号、目录与 gzip 设置一致，重新导出的字节完全相同才能复用残片。只检查本次任务对应的 `.cratehop-<digest>/data.part`、`lock`、`cratehop-*.tar` 或 `cratehop-*.tar.gz`。有进程可能仍在写入时不要移除锁。参见[续传机制](architecture.md#verified-resume)。
-- **另一个窗口正在保存（0.3.1 预览版）。** 等待保存完成后重试。如果配置已变化，点「设置 → 重新加载」，再次核对目标。应用退出后，系统会释放锁，无需删除本机的 `.config.lock` 文件。如果提示主机 ID 缺失或重复，请从备份恢复每台主机各自的原始 ID，随意更改会使已保存的密码失去关联。
+- **另一个窗口正在保存。** 等待保存完成后重试。如果配置已变化，点「设置 → 重新加载」，再次核对目标。应用退出后，系统会释放锁，无需删除本机的 `.config.lock` 文件。如果提示主机 ID 缺失或重复，请从备份恢复每台主机各自的原始 ID，随意更改会使已保存的密码失去关联。
 - **配置无法保存。** 先备份[配置目录](architecture.md#local-storage)中的 `config.yaml`，检查读取权限和字段类型，确保文件只包含一份 YAML 文档，必要时恢复可用副本。选择“设置 → 重新加载”，核实主机列表后再编辑。保留原主机 ID，确保它与系统凭据库的记录一致。
 
 ### 提交可复现的问题

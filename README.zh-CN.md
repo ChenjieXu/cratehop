@@ -2,9 +2,9 @@
 
 **通过 SSH 把工作站上的 Docker 镜像传到内网服务器、NAS 或边缘设备。** 目标主机无需访问镜像仓库。可以直接写入远端 Docker，也可以先传归档，在网络中断后接着上传。
 
-[English](README.md) · [中文手册](https://cratehop.xiaolaohu.space/zh/) · [下载 v0.3.0](https://github.com/ChenjieXu/cratehop/releases/tag/v0.3.0) · [命令行](docs/cli.md) · [故障排查](docs/troubleshooting.md#简体中文) · [架构与验证](docs/architecture.md) · [贡献指南](.github/CONTRIBUTING.md) · [安全反馈](.github/SECURITY.md) · [MIT 许可](LICENSE)
+[English](README.md) · [中文手册](https://cratehop.xiaolaohu.space/zh/) · [下载 v0.4.0](https://github.com/ChenjieXu/cratehop/releases/tag/v0.4.0) · [命令行](docs/cli.md) · [故障排查](docs/troubleshooting.md#简体中文) · [架构与验证](docs/architecture.md) · [贡献指南](.github/CONTRIBUTING.md) · [安全反馈](.github/SECURITY.md) · [MIT 许可](LICENSE)
 
-> **版本提示**　v0.3.0 开启「跳过已有」后，如果远端清单读取失败，仍可能继续传输。如需保留远端标签，请从 `main` 构建 [0.3.1 预览版](docs/CHANGELOG.md)。新版本在清单不可用或格式异常时会停止整批发送。
+> **从 v0.3.0 升级**　旧版开启「跳过已有」后，远端清单读取失败仍可能继续发送。v0.4.0 开启跳过时，清单不可用或格式异常会停止整批发送。使用已保存的主机前请[核对版本变化](docs/CHANGELOG.md)。
 
 ![CrateHop 镜像队列与远端标签对照，使用示例主机和镜像](docs/screenshots/queue.png)
 
@@ -12,7 +12,7 @@
 
 ## 不启动 Docker 也能试用
 
-**[下载离线检查器](https://github.com/ChenjieXu/cratehop/releases/download/v0.3.0/CrateHop-0.3.0-planner.html)** · [版本记录](docs/CHANGELOG.md) · [构建与校验发布包](docs/RELEASING.md)
+**[下载离线检查器](https://github.com/ChenjieXu/cratehop/releases/download/v0.4.0/CrateHop-0.4.0-planner.html)** · [版本记录](docs/CHANGELOG.md) · [构建与校验发布包](docs/RELEASING.md)
 
 | 入口 | 第一次可以这样试 |
 | --- | --- |
@@ -79,6 +79,8 @@ make check build
 ## 在终端复用已保存的主机
 
 运行 `./cratehop doctor` 检查本机 Docker 连接，`./cratehop hosts` 查看主机 ID 和显示名称。`./cratehop send --help` 列出传输参数。发送需显式指定 `--yes`。命令行默认会加载同名标签，可能覆盖远端的旧标签。需要跳过已有项时加 `--skip-existing`。取消方式和退出码见[命令行手册](docs/cli.md)。
+
+长批次可在 `send` 中加上 `--retry-file remaining-01.txt`，指定一个私有目录下尚不存在的文件。只有已完成或已跳过的镜像会变为注释。用 `./cratehop plan --file remaining-01.txt` 离线检查其余条目，再对照远端确认是否[需要补发](docs/zh.md#用清单补发未确认的镜像)。确认回执丢失时，清单可能仍包含已加载的镜像。
 
 ## 断线后如何恢复
 
