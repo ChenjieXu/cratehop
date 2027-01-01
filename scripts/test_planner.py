@@ -31,6 +31,52 @@ class PlannerTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "WASM_EXEC"):
             planner.render(TEMPLATE.replace("@@WASM_EXEC@@", ""), **contents)
 
+    def test_planner_file_errors_in_chrome(self):
+        # Use a disposable browser profile. No browser or driver is installed by this test.
+        import os
+        browser = os.getenv("CHROME_BIN") or shutil.which("google-chrome") or shutil.which("chromium")
+        if not browser:
+            self.skipTest("Set CHROME_BIN to run the offline browser check")
+        template = (planner.ROOT / "docs/planner.html").read_text(encoding="utf-8")
+        page = planner.build(planner.ROOT, template)
+        check = """
+        <script>
+        async function check() {
+          const assert = (ok, label) => { if (!ok) throw Error(label) }
+          const upload = file => $('file').onchange({target: {files: [file]}})
+          const disabled = () => $('save').disabled && $('copy').disabled
+          while (typeof window.cratehopPlan !== 'function') await new Promise(r => setTimeout(r, 10))
+          source.value = 'local:unsaved'
+          source.dispatchEvent(new Event('input'))
+          await upload(new File([Uint8Array.of(255)], 'broken.txt'))
+          assert(source.value === 'local:unsaved' && disabled(), 'bad encoding')
+          await upload({size: 1048577})
+          assert(source.value === 'local:unsaved' && disabled(), 'oversized file')
+          $('resume').click()
+          assert(!disabled() && $('results').textContent.includes('local:unsaved'), 'recover text')
+          let finish
+          const reading = upload({size: 1, arrayBuffer: () => new Promise(r => { finish = r })})
+          $('lang').click()
+          assert(disabled() && !$('results').children.length, 'stale output')
+          $('clear').click()
+          finish(Uint8Array.of(97).buffer)
+          await reading
+          assert(source.value === '' && disabled(), 'stale input')
+          document.body.textContent = 'PLANNER_OK'
+        }
+        check().catch(error => { document.body.textContent = 'Failed ' + error.message })
+        </script>
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "planner.html"
+            path.write_text(page.replace("</body>", check + "</body>"), encoding="utf-8")
+            dom = subprocess.check_output([
+                browser, "--headless", "--disable-background-networking", "--no-first-run",
+                "--user-data-dir=" + tmp + "/profile", "--virtual-time-budget=5000",
+                "--dump-dom", path.as_uri(),
+            ], text=True, encoding="utf-8", timeout=30)
+            self.assertTrue("<body>PLANNER_OK</body>" in dom, dom[-150:])
+
     def test_standalone_package(self):
         page = planner.build(planner.ROOT, TEMPLATE)
         runtime, encoded, notices, sample, invalid, version = page.split("\n--CUT--\n")

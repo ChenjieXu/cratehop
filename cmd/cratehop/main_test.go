@@ -82,9 +82,9 @@ func TestSendGuard(t *testing.T) {
 func TestSendOptions(t *testing.T) {
 	var called bool
 	var out bytes.Buffer
-	c := cli{out: &out, diag: &out, send: func(ctx context.Context, host string, images []models.ImageInfo, opts models.TransferOptions) int {
+	c := cli{out: &out, diag: &out, send: func(ctx context.Context, hosts []string, images []models.ImageInfo, opts models.TransferOptions, _ string) int {
 		called = true
-		if host != "lab" || len(images) != 1 || images[0].FullName() != "nginx:latest" || !opts.Compress || !opts.Resume || opts.Stream || opts.UseSudo || !opts.SkipExisting || opts.Concurrency != 4 || !opts.CleanupAfterLoad {
+		if len(hosts) != 1 || hosts[0] != "lab" || len(images) != 1 || images[0].FullName() != "nginx:latest" || !opts.Compress || !opts.Resume || opts.Stream || opts.UseSudo || !opts.SkipExisting || opts.Concurrency != 4 || !opts.CleanupAfterLoad {
 			t.Errorf("unexpected transfer options: %+v", opts)
 		}
 		return 130
@@ -167,7 +167,7 @@ func TestResultCodes(t *testing.T) {
 func TestCancelledBatchNeverStarts(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	c := cli{out: io.Discard, diag: io.Discard, send: func(context.Context, string, []models.ImageInfo, models.TransferOptions) int {
+	c := cli{out: io.Discard, diag: io.Discard, send: func(context.Context, []string, []models.ImageInfo, models.TransferOptions, string) int {
 		t.Fatal("send started")
 		return 0
 	}}
@@ -188,7 +188,7 @@ func TestReporterHidesRemoteDetails(t *testing.T) {
 func TestOneImagePerArgument(t *testing.T) {
 	for _, arg := range []string{"alpine\nredis", "alpine\r\nredis", "\rredis", " # comment", "\ufeff#comment", "\n#comment\nredis", " ", ""} {
 		var diag bytes.Buffer
-		c := cli{out: io.Discard, diag: &diag, send: func(context.Context, string, []models.ImageInfo, models.TransferOptions) int {
+		c := cli{out: io.Discard, diag: &diag, send: func(context.Context, []string, []models.ImageInfo, models.TransferOptions, string) int {
 			t.Errorf("started transfer for invalid argument %q", arg)
 			return 0
 		}}
@@ -209,7 +209,7 @@ func TestSendMultilineFileAndStdin(t *testing.T) {
 	}
 	for _, source := range []string{path, "-"} {
 		called := false
-		c := cli{in: strings.NewReader(data), out: io.Discard, diag: io.Discard, send: func(_ context.Context, _ string, images []models.ImageInfo, _ models.TransferOptions) int {
+		c := cli{in: strings.NewReader(data), out: io.Discard, diag: io.Discard, send: func(_ context.Context, _ []string, images []models.ImageInfo, _ models.TransferOptions, _ string) int {
 			called = true
 			if len(images) != 2 || images[0].FullName() != "redis:latest" || images[1].FullName() != "nginx:alpine" {
 				t.Errorf("unexpected manifest %+v", images)
@@ -226,7 +226,7 @@ func TestSendRejectsSeparatedBooleans(t *testing.T) {
 	for _, flag := range []string{"--yes", "--stream", "--resume", "--gzip", "--skip-existing", "--keep-archive", "--sudo", "-sudo"} {
 		for _, arg := range []string{"false", "FALSE", "0", "1", "true", " false ", "\ufefffalse", "yes", "no", "off", "on", "f", "t"} {
 			var diag bytes.Buffer
-			c := cli{diag: &diag, out: io.Discard, send: func(context.Context, string, []models.ImageInfo, models.TransferOptions) int {
+			c := cli{diag: &diag, out: io.Discard, send: func(context.Context, []string, []models.ImageInfo, models.TransferOptions, string) int {
 				t.Errorf("sent images after %s %s", flag, arg)
 				return 0
 			}}
@@ -254,7 +254,7 @@ func TestSendExplicitBooleansAndImageNames(t *testing.T) {
 		{"--host lab --yes --gzip team/off", "team/off:latest", false},
 		{"--yes --host sudo no", "no:latest", false},
 	} {
-		c := cli{out: io.Discard, diag: io.Discard, send: func(_ context.Context, _ string, images []models.ImageInfo, opts models.TransferOptions) int {
+		c := cli{out: io.Discard, diag: io.Discard, send: func(_ context.Context, _ []string, images []models.ImageInfo, opts models.TransferOptions, _ string) int {
 			if len(images) != 1 || images[0].FullName() != tc.image || opts.UseSudo != tc.sudo {
 				t.Errorf("unexpected send for %s", tc.args)
 			}
@@ -274,5 +274,51 @@ func TestReporterInventoryFailure(t *testing.T) {
 	}
 	if !strings.Contains(buf.String(), "Check remote Docker access. No images were sent.") || strings.Contains(buf.String(), "private.example") {
 		t.Errorf("unexpected inventory diagnostic: %q", buf.String())
+	}
+}
+
+func TestPlanBooleanSyntax(t *testing.T) {
+	if code, out, diag := invoke(t, "", "plan", "--json", "false", "nginx"); code != 2 || out != "" || !strings.Contains(diag, "--json=false") {
+		t.Fatalf("ambiguous plan: %d %q %q", code, out, diag)
+	}
+	for _, args := range [][]string{{"plan", "--json", "--", "false"}, {"plan", "--json=false", "false"}} {
+		if code, out, diag := invoke(t, "", args...); code != 0 || !strings.Contains(out, "false:latest") || diag != "" {
+			t.Errorf("explicit plan %q: %d %q %q", args, code, out, diag)
+		}
+	}
+}
+
+func TestBatchRejectsEmptyOrRepeatedFile(t *testing.T) {
+	for _, prefix := range [][]string{{"plan"}, {"send", "--host", "lab", "--yes"}} {
+		for _, inputs := range [][]string{{"--file=", "alpine"}, {"--file", "first.txt", "--file", "-"}} {
+			var diag bytes.Buffer
+			c := cli{in: strings.NewReader("nginx"), out: io.Discard, diag: &diag, send: func(context.Context, []string, []models.ImageInfo, models.TransferOptions, string) int {
+				t.Fatal("unexpected transfer")
+				return 0
+			}}
+			if code := c.run(t.Context(), append(prefix, inputs...)); code != 2 || !strings.Contains(diag.String(), "--file") {
+				t.Errorf("%q %q: %d %q", prefix, inputs, code, &diag)
+			}
+		}
+	}
+}
+
+func TestReporterExplainsUploadFailuresWithoutRemoteDetails(t *testing.T) {
+	for _, tc := range []struct{ message, hint string }{
+		{"upload file: scp handshake: EOF", "scp"},
+		{"upload file: scp header (code 1): private path", "directory"},
+		{"verified upload: command failed (sha256sum or shasum required)", "sha256sum"},
+		{"verified upload: resume directory busy", "active"},
+		{"verified upload: exit status 1 (archive checksum mismatch)", "verification failed"},
+		{"verified upload: exit status 1 (unsafe resume directory)", "directory"},
+	} {
+		t.Run(tc.hint, func(t *testing.T) {
+			var buf bytes.Buffer
+			r := reporter{out: &buf}
+			r.EmitTaskFailed(events.TaskFailedData{ImageName: "alpine:latest", Error: tc.message + " private.example"})
+			if strings.Contains(buf.String(), "private") || !strings.Contains(buf.String(), tc.hint) {
+				t.Errorf("unexpected diagnostic %q", buf.String())
+			}
+		})
 	}
 }

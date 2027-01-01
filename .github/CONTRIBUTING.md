@@ -4,7 +4,7 @@ English and Chinese reports and pull requests are welcome. Use the issue templat
 
 ## Set up a checkout
 
-For the CLI only, run `go test ./cmd/cratehop ./internal/parser` and `make cli` using Go 1.24+. To work on the desktop, use Go 1.24 or newer, Node.js 22.12 or newer with npm, and the Wails v2 CLI matching `go.mod`. The planner and release tools use the Python 3.10+ standard library. Run commands from the repository root. The Makefile requires GNU Make and a POSIX shell. On Windows you can run the individual commands in Git Bash.
+For the CLI only, run `go test ./cmd/cratehop ./internal/parser` and `make cli` using Go 1.24+. To work on the desktop, use Go 1.24 or newer, Node.js 22.12 or newer with npm, and the Wails v2 CLI matching `go.mod`. The planner and release tools use the Python 3.10+ standard library. Run commands from the repository root. The [release guide](../docs/RELEASING.md#assemble-a-review-set) explains how to combine native and cross-built candidates without publishing anything. The Makefile requires GNU Make and a POSIX shell. On Windows you can run the individual commands in Git Bash.
 
 ```sh
 go install github.com/wailsapp/wails/v2/cmd/wails@v2.11.0

@@ -2,8 +2,10 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
+	"net/netip"
 	"os"
 	"os/signal"
 	"strconv"
@@ -95,15 +97,53 @@ func hostID(hosts []models.Host, selector string) string {
 	return id
 }
 
-func (c cli) transfer(ctx context.Context, host string, images []models.ImageInfo, opts models.TransferOptions) int {
+// Resolve the entire list from one configuration before touching Docker or SSH.
+func resolveTargets(hosts []models.Host, selectors []string) ([]string, error) {
+	type endpoint struct {
+		address string
+		port    int
+		user    string
+	}
+	byID := make(map[string]models.Host, len(hosts))
+	for _, h := range hosts {
+		byID[h.ID] = h
+	}
+	ids := make([]string, 0, len(selectors))
+	seen := make(map[endpoint]bool)
+	for i, selector := range selectors {
+		id := hostID(hosts, selector)
+		if strings.TrimSpace(id) == "" {
+			return nil, errors.New("Host missing or ambiguous. Run cratehop hosts and choose a unique ID.")
+		}
+		h := byID[id]
+		address := strings.Trim(strings.TrimSpace(h.Host), "[]")
+		if ip, err := netip.ParseAddr(address); err == nil {
+			address = ip.Unmap().String()
+		} else {
+			address = strings.TrimSuffix(strings.ToLower(address), ".")
+		}
+		if address == "" || h.Port < 1 || h.Port > 65535 || strings.TrimSpace(h.User) == "" {
+			return nil, fmt.Errorf("Target %d has an invalid address, port or user. Check the saved host.", i+1)
+		}
+		key := endpoint{address, h.Port, h.User}
+		if seen[key] {
+			return nil, fmt.Errorf("Target %d repeats an earlier destination. Choose distinct saved hosts.", i+1)
+		}
+		seen[key] = true
+		ids = append(ids, id)
+	}
+	return ids, nil
+}
+
+func (c cli) transfer(ctx context.Context, selectors []string, images []models.ImageInfo, opts models.TransferOptions, retryFile string) (code int) {
 	cfg, err := config.Load()
 	if err != nil {
 		fmt.Fprintln(c.diag, "Cannot read saved hosts. Check the desktop configuration.")
 		return 1
 	}
-	id := hostID(cfg.Hosts, host)
-	if id == "" {
-		fmt.Fprintln(c.diag, "Host missing or ambiguous. Run cratehop hosts and choose a unique ID.")
+	ids, err := resolveTargets(cfg.Hosts, selectors)
+	if err != nil {
+		fmt.Fprintln(c.diag, err)
 		return 2
 	}
 	log := logger.NewLogger(logger.ERROR)
@@ -118,27 +158,73 @@ func (c cli) transfer(ctx context.Context, host string, images []models.ImageInf
 	ssh := service.NewSSHService(service.NewHostService(cfg, log), log)
 	svc := service.NewTransferService(mgr, ssh)
 	if ctx.Err() != nil {
-		return 130
+		return c.cancelledTargets(len(ids), 0)
 	}
 	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if _, err := svc.StartTransfer(id, images, opts); err != nil {
-		fmt.Fprintln(c.diag, "Cannot start transfer. Check saved credentials and transfer options.")
-		return 1
-	}
-	select {
-	case result := <-progress.done:
-		return c.summary(result)
-	case <-ctx.Done():
-		shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		if err := mgr.Shutdown(shutdown); err != nil {
-			fmt.Fprintln(c.diag, "Shutdown timed out. Temporary archives may remain.")
-		} else {
-			fmt.Fprintln(c.diag, "Transfer cancelled.")
+	if retryFile != "" {
+		progress.retry, err = createRetryManifest(retryFile, images)
+		if err != nil {
+			if err == errRetrySize {
+				fmt.Fprintln(c.diag, "Retry manifest exceeds 1 MiB. Split the batch before sending.")
+				return 2
+			}
+			fmt.Fprintln(c.diag, "Cannot create --retry-file. Use a new writable path. No images were sent.")
+			return 1
 		}
-		return 130
+		defer func() {
+			if err := progress.closeRetry(); err != nil {
+				fmt.Fprintln(c.diag, "Cannot update --retry-file. Review the manifest before resending.")
+				if code == 0 {
+					code = 1
+				}
+			}
+		}()
 	}
+	return c.runTargets(ctx, ids, func(id string) int {
+		if _, err := svc.StartTransfer(id, images, opts); err != nil {
+			fmt.Fprintln(c.diag, "Cannot start transfer. Check saved credentials and transfer options.")
+			return 1
+		}
+		select {
+		case result := <-progress.done:
+			return c.summary(result)
+		case <-ctx.Done():
+			shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			if err := mgr.Shutdown(shutdown); err != nil {
+				fmt.Fprintln(c.diag, "Shutdown timed out. Temporary archives may remain.")
+			} else {
+				fmt.Fprintln(c.diag, "Transfer cancelled.")
+			}
+			return 130
+		}
+	})
+}
+
+func (c cli) cancelledTargets(total, attempted int) int {
+	if total > 1 {
+		fmt.Fprintf(c.diag, "Transfer cancelled. %d target(s) not attempted.\n", total-attempted)
+	}
+	return 130
+}
+
+func (c cli) runTargets(ctx context.Context, ids []string, send func(string) int) int {
+	for i, id := range ids {
+		if ctx.Err() != nil {
+			return c.cancelledTargets(len(ids), i)
+		}
+		if len(ids) > 1 {
+			fmt.Fprintf(c.diag, "Target %d/%d\n", i+1, len(ids))
+		}
+		if code := send(id); code != 0 {
+			if len(ids) > 1 {
+				fmt.Fprintf(c.diag, "Stopped at target %d/%d. %d target(s) not attempted.\n", i+1, len(ids), len(ids)-i-1)
+			}
+			return code
+		}
+	}
+	return 0
 }
 
 func (c cli) summary(result events.TaskCompletedData) int {
@@ -158,9 +244,10 @@ func (c cli) summary(result events.TaskCompletedData) int {
 // Only render validated image names and known status values. Remote command
 // output and log messages can contain sensitive connection details.
 type reporter struct {
-	mu   sync.Mutex
-	out  io.Writer
-	done chan events.TaskCompletedData
+	mu    sync.Mutex
+	out   io.Writer
+	done  chan events.TaskCompletedData
+	retry *retryManifest
 }
 
 func (r *reporter) EmitTaskProgress(events.TaskProgressData) {}
@@ -175,6 +262,19 @@ func failureHint(message string) string {
 		return "Check SSH connectivity and credentials."
 	case strings.Contains(message, "checksum mismatch"):
 		return "Archive verification failed. Retry the transfer."
+	case strings.HasPrefix(message, "upload file: scp handshake"):
+		return "Check that scp is available in the remote SSH session."
+	case strings.HasPrefix(message, "upload file:"):
+		return "Check scp, the remote directory permissions and available disk space."
+	case strings.HasPrefix(message, "verified upload:"):
+		switch {
+		case strings.Contains(message, "sha256sum or shasum required"):
+			return "Install sha256sum or shasum on the remote host to use --resume."
+		case strings.Contains(message, "resume directory busy"):
+			return "Wait for the active upload to finish before retrying."
+		default:
+			return "Check remote directory permissions, disk space and checksum tools."
+		}
 	case strings.Contains(message, "remote docker load"):
 		return "Check remote Docker access and disk space."
 	case strings.Contains(message, "pull image"):
@@ -191,6 +291,9 @@ func (r *reporter) EmitTaskFailed(data events.TaskFailedData) {
 func (r *reporter) EmitTaskStatusChanged(data events.TaskStatusChangedData) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if r.retry != nil && (data.NewStatus == string(models.TaskCompleted) || data.NewStatus == string(models.TaskSkipped)) {
+		r.retry.acknowledge(data.ImageName)
+	}
 	fmt.Fprintf(r.out, "%s\t%s\n", data.ImageName, data.NewStatus)
 }
 func (r *reporter) EmitTaskCompleted(data events.TaskCompletedData) { r.done <- data }

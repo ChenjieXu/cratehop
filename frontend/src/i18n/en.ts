@@ -44,7 +44,9 @@ export default {
     reset: 'Clear filters',
   },
   work: {
-    resultsMissing: 'Some results are missing. Try again to reload them. Your selection is unchanged.',
+    resultsMissing: 'Results are incomplete or out of date. Try again. Your selection is unchanged.',
+    copyUnfinished: 'Copy unfinished list',
+    copyUnfinishedHint: 'Copy failed and cancelled images, one per line, without changing your selection',
     refreshRemote: 'Refresh remote inventory',
     resumeHint: 'Reconnect up to twice. Requires sha256sum or shasum. A partial archive is kept and verified before reuse.',
     retry: 'Select unfinished images',
