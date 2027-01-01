@@ -40,40 +40,15 @@ func (j *imageJob) saveVerified(ctx context.Context, filename string) (string, e
 	if err != nil {
 		return "", err
 	}
-	h := sha256.New()
-	err = src.WriteImageContext(ctx, j.name, io.MultiWriter(f, h), j.opts.Compress)
+	j.prefixes = prefixIndex{h: sha256.New(), step: 64 << 20}
+	err = src.WriteImageContext(ctx, j.name, io.MultiWriter(f, &j.prefixes), j.opts.Compress)
 	if closeErr := f.Close(); err == nil {
 		err = closeErr
 	}
 	if err != nil {
 		return "", err
 	}
-	return fmt.Sprintf("%x", h.Sum(nil)), nil
-}
-
-func prefixDigest(ctx context.Context, f *os.File, size int64) (string, error) {
-	source := io.LimitReader(f, size)
-	h := sha256.New()
-	buf := make([]byte, 256<<10)
-	var total int64
-	for {
-		if err := ctx.Err(); err != nil {
-			return "", err
-		}
-		n, err := source.Read(buf)
-		h.Write(buf[:n])
-		total += int64(n)
-		if err == io.EOF {
-			break
-		}
-		if err != nil {
-			return "", err
-		}
-	}
-	if total != size {
-		return "", io.ErrUnexpectedEOF
-	}
-	return fmt.Sprintf("%x", h.Sum(nil)), nil
+	return fmt.Sprintf("%x", j.prefixes.h.Sum(nil)), nil
 }
 
 // Keep resumable data in a private, content-addressed directory. Every
@@ -192,7 +167,7 @@ if test "$n" -gt 0; then checksum < data.part; fi`)
 	if n > 0 && n <= total {
 		prefix := digest
 		if n < total {
-			prefix, err = prefixDigest(ctx, f, n)
+			prefix, err = j.prefixes.digest(ctx, f, n)
 			if err != nil {
 				return err
 			}

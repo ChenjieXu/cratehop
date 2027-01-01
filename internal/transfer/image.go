@@ -17,6 +17,7 @@ type imageJob struct {
 	id, name string
 	cfg      sshclient.Config
 	opts     models.TransferOptions
+	prefixes prefixIndex
 }
 
 func transferSingleImage(ctx context.Context, mgr *Manager, idx int, img models.ImageInfo, cfg sshclient.Config, opts models.TransferOptions, skip bool) {
