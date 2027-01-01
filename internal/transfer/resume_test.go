@@ -290,3 +290,33 @@ func TestResumeLostPublishAck(t *testing.T) {
 		})
 	}
 }
+
+func TestResumeExportDoesNotLeaveAnArchiveAfterHardStop(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows keeps the private name until the handle closes")
+	}
+	root := t.TempDir()
+	t.Setenv("TMPDIR", root)
+	src := &streamSource{export: func(_ context.Context, w io.Writer, _ bool) error {
+		if _, err := io.WriteString(w, "partial"); err != nil {
+			return err
+		}
+		// No cleanup callback can run if the process is killed inside export.
+		entries, err := filepath.Glob(filepath.Join(root, "cratehop-*", "*"))
+		if err != nil || len(entries) != 0 {
+			t.Errorf("hard termination would leave a named archive: %v, %v", entries, err)
+		}
+		return io.ErrUnexpectedEOF
+	}}
+	m := newTestManager(src)
+	_, err := m.StartTransfer(singleImage("a", "1"), defaultSSHConfig(), models.TransferOptions{Resume: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !waitUntilDone(m, 10*time.Second) || m.GetTaskStatus().FailedImages != 1 {
+		t.Fatal("failed export did not stop the job")
+	}
+	if entries, err := os.ReadDir(root); err != nil || len(entries) != 0 {
+		t.Fatalf("staging directory survived normal failure: %v, %v", entries, err)
+	}
+}

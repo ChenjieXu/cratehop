@@ -3,6 +3,7 @@ package transfer
 import (
 	"context"
 	"fmt"
+	"os"
 	"time"
 
 	"github.com/chenjiexu/cratehop/internal/events"
@@ -18,6 +19,7 @@ type imageJob struct {
 	cfg      sshclient.Config
 	opts     models.TransferOptions
 	prefixes prefixIndex
+	verified *os.File
 }
 
 func transferSingleImage(ctx context.Context, mgr *Manager, idx int, img models.ImageInfo, cfg sshclient.Config, opts models.TransferOptions, skip bool) {

@@ -36,19 +36,28 @@ func (j *imageJob) saveVerified(ctx context.Context, filename string) (string, e
 	if !ok {
 		return "", errors.New("Docker client cannot export to a writer")
 	}
-	f, err := os.OpenFile(filename, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	f, err := os.OpenFile(filename, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0600)
 	if err != nil {
 		return "", err
 	}
+	// Where the filesystem supports it, remove the name before writing
+	// any bytes. The OS reclaims the archive even if the process is killed.
+	// Otherwise the private job directory is removed on normal shutdown.
+	j.verified = f
+	_ = os.Remove(filename)
 	j.prefixes = prefixIndex{h: sha256.New(), step: 64 << 20}
 	err = src.WriteImageContext(ctx, j.name, io.MultiWriter(f, &j.prefixes), j.opts.Compress)
-	if closeErr := f.Close(); err == nil {
-		err = closeErr
-	}
 	if err != nil {
 		return "", err
 	}
 	return fmt.Sprintf("%x", j.prefixes.h.Sum(nil)), nil
+}
+
+func (j *imageJob) closeVerified() {
+	if j.verified != nil {
+		j.verified.Close()
+		j.verified = nil
+	}
 }
 
 // Keep resumable data in a private, content-addressed directory. Every
@@ -124,16 +133,12 @@ func remoteFailure(out string, err error) error {
 	}
 }
 
-func (j *imageJob) uploadVerified(ctx context.Context, c SSHClient, local, remote, digest string) error {
+func (j *imageJob) uploadVerified(ctx context.Context, c SSHClient, remote, digest string) error {
 	stream, ok := c.(streamExecutor)
 	if !ok {
 		return fmt.Errorf("SSH client cannot resume uploads")
 	}
-	f, err := os.Open(local)
-	if err != nil {
-		return err
-	}
-	defer f.Close()
+	f := j.verified
 	info, err := f.Stat()
 	if err != nil {
 		return err

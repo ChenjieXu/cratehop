@@ -23,6 +23,7 @@ func (j *imageJob) archive(ctx context.Context) (int, error) {
 	temp := filepath.Join(dir, name)
 	var digest string
 	if j.opts.Resume {
+		defer j.closeVerified()
 		digest, err = j.saveVerified(ctx, temp)
 	} else {
 		err = j.mgr.dockerMgr.SaveImageContext(ctx, j.name, temp, j.opts.Compress, nil)
@@ -64,7 +65,7 @@ func (j *imageJob) sendArchive(ctx context.Context, temp, remote, digest string)
 	}
 	defer closeOnCancel(ctx, c)()
 	if j.opts.Resume {
-		if err := j.uploadVerified(ctx, c, temp, remote, digest); err != nil {
+		if err := j.uploadVerified(ctx, c, remote, digest); err != nil {
 			return 2, fmt.Errorf("verified upload: %w", err)
 		}
 	} else {
@@ -78,6 +79,7 @@ func (j *imageJob) sendArchive(ctx context.Context, temp, remote, digest string)
 			return 2, fmt.Errorf("upload file: %w", err)
 		}
 	}
+	j.closeVerified()
 	j.progress(2, 100, 0, "Upload complete")
 	os.Remove(temp)
 	if !checkPause(ctx, j.mgr) {
