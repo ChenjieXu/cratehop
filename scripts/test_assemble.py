@@ -7,8 +7,9 @@ from pathlib import Path
 from unittest.mock import patch
 
 if __package__:
-    from . import release
+    from . import homebrew, release
 else:
+    import homebrew
     import release
 
 
@@ -48,6 +49,38 @@ class AssembleTests(unittest.TestCase):
 
     def assemble(self):
         release.assemble(self.candidates, self.output, "v0.3.1", self.commit)
+
+    def test_homebrew_uses_verified_cli_archives_only(self):
+        self.assemble()
+        path = self.root / "cratehop.rb"
+        path.write_text("old formula")
+        args = self.output, "v0.3.1", self.commit, path
+        with self.assertRaisesRegex(ValueError, "--write"):
+            homebrew.sync(*args)
+        self.assertEqual(path.read_text(), "old formula")
+        homebrew.sync(*args, write=True)
+        homebrew.sync(*args)
+        formula = path.read_text()
+        self.assertIn('version "0.3.1"', formula)
+        self.assertEqual(formula.count("url "), 4)
+        for system, platform in (("macos", "darwin"), ("linux", "linux")):
+            block = formula.split(f"on_{system} do")[1].split("\n  end")[0]
+            for cpu, arch in (("arm", "arm64"), ("intel", "amd64")):
+                name = f"CrateHop-0.3.1-cli-{platform}-{arch}.zip"
+                url = f"https://github.com/ChenjieXu/cratehop/releases/download/v0.3.1/{name}"
+                digest = release.digest(self.output / name)
+                self.assertIn(f'on_{cpu} do\n      url "{url}"\n      sha256 "{digest}"', block)
+
+    def test_homebrew_refuses_unverified_updates(self):
+        self.assemble()
+        path = self.root / "cratehop.rb"
+        path.write_text("keep")
+        with self.assertRaises(ValueError):
+            homebrew.sync(self.output, "v0.3.1", "0" * 40, path, write=True)
+        (self.output / "CrateHop-0.3.1-cli-linux-arm64.zip").write_bytes(b"truncated")
+        with self.assertRaises(ValueError):
+            homebrew.sync(self.output, "v0.3.1", self.commit, path, write=True)
+        self.assertEqual(path.read_text(), "keep")
 
     def test_build_origin_travels_with_the_input(self):
         with patch.dict("os.environ", {"GITHUB_REPOSITORY": "ChenjieXu/cratehop", "GITHUB_RUN_ID": "52"}):

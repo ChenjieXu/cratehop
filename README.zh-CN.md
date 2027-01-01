@@ -10,6 +10,19 @@
 
 [按系统和芯片选择安装包](https://cratehop.xiaolaohu.space/#get-the-right-package) · [校验、升级与回退](docs/zh.md#升级或退回旧版)
 
+## 用 Homebrew 安装命令行版
+
+macOS 和 Linux 的 arm64、x86-64 工作站可直接从本仓库安装。最后一条命令离线检查两个标签，预期得到 1 个镜像和 1 个重复项。
+
+```sh
+brew tap chenjiexu/cratehop https://github.com/ChenjieXu/cratehop.git
+brew install --formula chenjiexu/cratehop/cratehop
+cratehop version
+cratehop plan --json alpine alpine:latest
+```
+
+安装后将下文的 `./cratehop` 换成 `cratehop`。参见[升级与卸载](docs/zh.md#homebrew)。桌面版请使用上方的下载入口。
+
 ## 不启动 Docker 也能试用
 
 **[下载离线检查器](https://github.com/ChenjieXu/cratehop/releases/download/v0.4.0/CrateHop-0.4.0-planner.html)** · [版本记录](docs/CHANGELOG.md) · [构建与校验发布包](docs/RELEASING.md)

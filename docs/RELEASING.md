@@ -90,3 +90,15 @@ python3 -B scripts/release.py verify-release downloads --tag "$tag" --commit "$c
 The read-only **Check public downloads** workflow repeats this on publication or manual dispatch. It checks the tag, commit, source ZIP comment, archive layout, byte counts and both manifests. It never launches downloads. A passing check does not authenticate the publisher or prove that every binary runs. Compare the commit with the one recorded during review.
 
 Native preparation now runs the packaged CLI outside the checkout against both bundled examples. Cross-built binaries still need their own target checks. If a public check fails, pause promotion, compare the failed assets with the reviewed candidates and record the affected targets. Publish corrected bytes under a new version and keep the original tag intact.
+
+## Update the Homebrew CLI formula
+
+After verifying the public downloads, update the tap in a separate pull request from the default branch. Reuse the reviewed `tag`, `commit` and complete `downloads` directory above. The script verifies all 13 files before deriving the four macOS and Linux CLI URLs and SHA-256 values.
+
+```sh
+python3 -B scripts/homebrew.py downloads --tag "$tag" --commit "$commit" --write
+git diff -- Formula/cratehop.rb
+python3 -B scripts/homebrew.py downloads --tag "$tag" --commit "$commit"
+```
+
+Without `--write` the command only checks for drift. Edit the generator for changes to installation or test logic. Before merging, test the proposed formula in a clean Homebrew environment with `brew install`, `brew test` and `brew uninstall`. The [tap instructions](cli.md#homebrew) use the default branch, so they will still select the previous formula until the update lands.

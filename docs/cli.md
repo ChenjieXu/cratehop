@@ -2,7 +2,22 @@
 
 Use `plan` to review an image list offline. Use `send` when a saved SSH host is ready. The CLI shares the desktop parser, host configuration, keyring and transfer engine. It builds without the frontend or Wails CLI.
 
-Run `./cratehop version` and expect `0.4.0`. If you are upgrading from v0.3.0, review the flag and inventory changes below before reusing scripts.
+Run `cratehop version` (or `./cratehop version` from an extracted archive) and expect `0.4.0`. If you are upgrading from v0.3.0, review the flag and inventory changes below before reusing scripts.
+
+## Homebrew
+
+On macOS or Linux (arm64 or x86-64), use the project repository as a tap. This installs the CLI only.
+
+```sh
+brew tap chenjiexu/cratehop https://github.com/ChenjieXu/cratehop.git
+brew install --formula chenjiexu/cratehop/cratehop
+cratehop version
+cratehop plan --json alpine alpine:latest
+```
+
+Expect one image, `alpine:latest`, and one duplicate. Use `cratehop` instead of `./cratehop` throughout this guide. Supply your own manifest in place of `examples/images.txt` when working outside the source tree or extracted ZIP.
+
+Run `brew update` followed by `brew upgrade chenjiexu/cratehop/cratehop` to upgrade. To remove the CLI, run `brew uninstall --formula chenjiexu/cratehop/cratehop`. Remove the tap with `brew untap chenjiexu/cratehop` if you no longer need it.
 
 ## Try an offline plan
 

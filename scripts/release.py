@@ -225,6 +225,7 @@ def verify_release(folder, tag, commit):
             raise ValueError(f"Unexpected size for {name}")
     verify_files(folder, files, {name: assets[name]["sha256"] for name in files})
     check_source_commit(folder, v, commit)
+    return assets
 
 
 def verify_files(folder, files, hashes):
