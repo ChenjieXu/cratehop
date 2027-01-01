@@ -67,6 +67,7 @@ CrateHop uses the Docker SDK environment, including `DOCKER_HOST`, for the sourc
 
 | Flag | Behavior |
 | --- | --- |
+| `--also-host ID_OR_NAME` | Add a saved destination after the primary host. Repeat for more destinations. |
 | `--retry-file PATH` | Create a new local manifest before sending. Keep unconfirmed images available for review. |
 | `--concurrency N` | Run 1–10 parallel transfers. Default 3. |
 | `--gzip` | Compress the archive or stream. Off by default. |
@@ -77,6 +78,22 @@ CrateHop uses the Docker SDK environment, including `DOCKER_HOST`, for the sourc
 | `--sudo` | Allow sudo fallback for remote Docker permission errors. Off by default. Uploads still require direct write access. |
 
 Use `--stream` without `--resume`, `--sudo`, `--keep-archive` or a custom remote path. Resuming requires a byte-identical export, the same destination directory and the same remote account. A fresh export of the same image can differ. See [verified resume](architecture.md#verified-resume) for storage, retry and cleanup details.
+
+## Send to two saved hosts
+
+Check the list offline, then confirm that each saved ID refers to the intended machine. The last command sends real images.
+
+```sh
+./cratehop plan --file examples/images.txt
+./cratehop hosts
+./cratehop send --host lab --also-host edge --skip-existing --file examples/images.txt --yes
+```
+
+Use `--host` once. Repeating it used to silently select only the last value. Add each further destination with `--also-host`. CrateHop resolves all selectors first and rejects a missing or ambiguous match or a repeated address, port and user. It cannot detect every DNS alias or verify credentials until it connects.
+
+Targets run in order. `--concurrency` limits images within the current target. Each target gets its own inventory check and summary. If the first check fails, expect `Stopped at target 1/2. 1 target(s) not attempted.` on standard error. A later failure or cancellation leaves earlier loads in place. Check those hosts before resending.
+
+For a separate recovery list per machine, run one command per host with a different `--retry-file` path. A shared list cannot represent which images reached which host.
 
 ## Retry unconfirmed images
 

@@ -80,6 +80,8 @@ Run `./cratehop doctor` for a local Docker ping and `./cratehop hosts` to find a
 
 For long batches, add `--retry-file remaining-01.txt` to `send` with a **new, private path**. Only completed or skipped entries become comments. Inspect the rest offline with `./cratehop plan --file remaining-01.txt`, then check the remote tags before [retrying](docs/cli.md#retry-unconfirmed-images). A lost acknowledgement can leave an already loaded image on the list.
 
+Use [`--also-host`](docs/cli.md#send-to-two-saved-hosts) to send to additional saved hosts in order. The CLI checks the entire list before connecting and stops after the first error or cancellation. For separate recovery lists, run each host individually. Desktop users can [copy unfinished names](docs/desktop.md#check-the-result) without changing the queue.
+
 ## Compatibility
 
 CrateHop was developed as Docker Mover. The config directory and credential service retain the name `docker-mover` so existing profiles remain usable. Earlier versions accepted unknown SSH keys. Verify the destination before reconnecting. Avoid running both versions at once. If CrateHop cannot load `config.yaml`, changes are blocked until you repair it and choose **Settings → Reload**.

@@ -43,6 +43,19 @@ Run [`docker image ls --no-trunc`](https://docs.docker.com/reference/cli/docker/
 
 If a batch stops, check what loaded before trying again. **Tasks → Select unfinished images** prepares a new selection. Changing the destination for unfinished images opens a review with the previous and current hosts. Check the account, address and port before confirming. If the task list is incomplete, CrateHop tries to refresh it and keeps your existing selection if results are still missing.
 
+To save a list without changing the queue, choose **Tasks → Copy unfinished list** after the batch stops. Paste into a private UTF-8 file. The list includes each failed or cancelled image once, in batch order. CrateHop refuses to copy an incomplete result. Image names can reveal private registries.
+
+![Example batch with one failed and one cancelled image](screenshots/retry-en.png)
+
+In this example, `worker:2.3` completed and `nginx:1.27-alpine` was skipped. Only these two lines reach the clipboard.
+
+```text
+registry.example/team/api:2.3
+redis:7.4
+```
+
+Save as `remaining.txt` and run [`cratehop plan --file remaining.txt`](cli.md#retry-unconfirmed-images) before sending. Confirm the destination separately because the clipboard contains only image references.
+
 Editing a different host preserves your current selection. If you remove the selected destination, choose another one explicitly. When a second window changes the saved configuration, use **Settings → Reload** before continuing.
 
 For partial archives and transfer logs, see [recovery](troubleshooting.md#recover-without-losing-data). For repeated transfers, use the same saved host from the [CLI](cli.md).

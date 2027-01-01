@@ -2,6 +2,9 @@
 
 ## [CrateHop 0.4.0](https://github.com/ChenjieXu/cratehop/releases/tag/v0.4.0)
 
+- Send to explicit [additional hosts](cli.md#send-to-two-saved-hosts) in order with `--also-host`. A repeated `--host` now fails before sending. The first failure or cancellation stops the sequence.
+- Copy failed and cancelled image names from [Tasks](desktop.md#check-the-result) without changing the current queue, filters or destination.
+- Release temporary storage after a forced exit on filesystems that can unlink an open resume archive.
 - Record unconfirmed transfers with [`send --retry-file`](cli.md#retry-unconfirmed-images). A new private manifest keeps failed, cancelled and unacknowledged entries active. Check the destination before resending.
 - Reduce local disk reads after an interrupted archive upload with bounded, in-memory hash checkpoints. The destination still verifies the entire archive.
 - **Upgrading from v0.3.0** · That version could continue on an inventory failure even when skipping was enabled. CrateHop 0.4.0 stops before sending in this situation. Skipping still compares names and tags only.
