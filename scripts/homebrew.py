@@ -11,10 +11,9 @@ else:
 def render(tag, assets):
     version = tag[1:]
     base = f"https://github.com/ChenjieXu/cratehop/releases/download/{tag}"
-    text = f'''class Cratehop < Formula
+    text = '''class Cratehop < Formula
   desc "Transfer Docker images over SSH and plan batches offline"
   homepage "https://github.com/ChenjieXu/cratehop"
-  version "{version}"
   license "MIT"
 '''
     for system, platform in (("macos", "darwin"), ("linux", "linux")):

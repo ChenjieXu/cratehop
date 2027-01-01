@@ -61,7 +61,7 @@ class AssembleTests(unittest.TestCase):
         homebrew.sync(*args, write=True)
         homebrew.sync(*args)
         formula = path.read_text()
-        self.assertIn('version "0.3.1"', formula)
+        self.assertNotIn('  version "', formula)
         self.assertEqual(formula.count("url "), 4)
         for system, platform in (("macos", "darwin"), ("linux", "linux")):
             block = formula.split(f"on_{system} do")[1].split("\n  end")[0]

@@ -1,7 +1,6 @@
 class Cratehop < Formula
   desc "Transfer Docker images over SSH and plan batches offline"
   homepage "https://github.com/ChenjieXu/cratehop"
-  version "0.4.0"
   license "MIT"
 
   on_macos do
