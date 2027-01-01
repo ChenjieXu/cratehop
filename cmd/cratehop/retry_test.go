@@ -35,7 +35,7 @@ func TestRejectInvalidRetryOptions(t *testing.T) {
 func TestRetryFileForwardedOnlyForSend(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "next attempt.txt")
 	called := 0
-	c := cli{out: io.Discard, diag: io.Discard, send: func(_ context.Context, _ string, images []models.ImageInfo, opts models.TransferOptions, file string) int {
+	c := cli{out: io.Discard, diag: io.Discard, send: func(_ context.Context, _ []string, images []models.ImageInfo, opts models.TransferOptions, file string) int {
 		called++
 		if file != path || len(images) != 1 || !opts.Resume {
 			t.Fatalf("unexpected invocation: %q, %v, %+v", file, images, opts)

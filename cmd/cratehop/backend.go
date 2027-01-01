@@ -2,8 +2,10 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
+	"net/netip"
 	"os"
 	"os/signal"
 	"strconv"
@@ -95,15 +97,53 @@ func hostID(hosts []models.Host, selector string) string {
 	return id
 }
 
-func (c cli) transfer(ctx context.Context, host string, images []models.ImageInfo, opts models.TransferOptions, retryFile string) (code int) {
+// Resolve the entire list from one configuration before touching Docker or SSH.
+func resolveTargets(hosts []models.Host, selectors []string) ([]string, error) {
+	type endpoint struct {
+		address string
+		port    int
+		user    string
+	}
+	byID := make(map[string]models.Host, len(hosts))
+	for _, h := range hosts {
+		byID[h.ID] = h
+	}
+	ids := make([]string, 0, len(selectors))
+	seen := make(map[endpoint]bool)
+	for i, selector := range selectors {
+		id := hostID(hosts, selector)
+		if strings.TrimSpace(id) == "" {
+			return nil, errors.New("Host missing or ambiguous. Run cratehop hosts and choose a unique ID.")
+		}
+		h := byID[id]
+		address := strings.Trim(strings.TrimSpace(h.Host), "[]")
+		if ip, err := netip.ParseAddr(address); err == nil {
+			address = ip.Unmap().String()
+		} else {
+			address = strings.TrimSuffix(strings.ToLower(address), ".")
+		}
+		if address == "" || h.Port < 1 || h.Port > 65535 || strings.TrimSpace(h.User) == "" {
+			return nil, fmt.Errorf("Target %d has an invalid address, port or user. Check the saved host.", i+1)
+		}
+		key := endpoint{address, h.Port, h.User}
+		if seen[key] {
+			return nil, fmt.Errorf("Target %d repeats an earlier destination. Choose distinct saved hosts.", i+1)
+		}
+		seen[key] = true
+		ids = append(ids, id)
+	}
+	return ids, nil
+}
+
+func (c cli) transfer(ctx context.Context, selectors []string, images []models.ImageInfo, opts models.TransferOptions, retryFile string) (code int) {
 	cfg, err := config.Load()
 	if err != nil {
 		fmt.Fprintln(c.diag, "Cannot read saved hosts. Check the desktop configuration.")
 		return 1
 	}
-	id := hostID(cfg.Hosts, host)
-	if id == "" {
-		fmt.Fprintln(c.diag, "Host missing or ambiguous. Run cratehop hosts and choose a unique ID.")
+	ids, err := resolveTargets(cfg.Hosts, selectors)
+	if err != nil {
+		fmt.Fprintln(c.diag, err)
 		return 2
 	}
 	log := logger.NewLogger(logger.ERROR)
@@ -118,7 +158,7 @@ func (c cli) transfer(ctx context.Context, host string, images []models.ImageInf
 	ssh := service.NewSSHService(service.NewHostService(cfg, log), log)
 	svc := service.NewTransferService(mgr, ssh)
 	if ctx.Err() != nil {
-		return 130
+		return c.cancelledTargets(len(ids), 0)
 	}
 	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -140,27 +180,51 @@ func (c cli) transfer(ctx context.Context, host string, images []models.ImageInf
 				}
 			}
 		}()
-		if ctx.Err() != nil {
+	}
+	return c.runTargets(ctx, ids, func(id string) int {
+		if _, err := svc.StartTransfer(id, images, opts); err != nil {
+			fmt.Fprintln(c.diag, "Cannot start transfer. Check saved credentials and transfer options.")
+			return 1
+		}
+		select {
+		case result := <-progress.done:
+			return c.summary(result)
+		case <-ctx.Done():
+			shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			if err := mgr.Shutdown(shutdown); err != nil {
+				fmt.Fprintln(c.diag, "Shutdown timed out. Temporary archives may remain.")
+			} else {
+				fmt.Fprintln(c.diag, "Transfer cancelled.")
+			}
 			return 130
 		}
+	})
+}
+
+func (c cli) cancelledTargets(total, attempted int) int {
+	if total > 1 {
+		fmt.Fprintf(c.diag, "Transfer cancelled. %d target(s) not attempted.\n", total-attempted)
 	}
-	if _, err := svc.StartTransfer(id, images, opts); err != nil {
-		fmt.Fprintln(c.diag, "Cannot start transfer. Check saved credentials and transfer options.")
-		return 1
-	}
-	select {
-	case result := <-progress.done:
-		return c.summary(result)
-	case <-ctx.Done():
-		shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		if err := mgr.Shutdown(shutdown); err != nil {
-			fmt.Fprintln(c.diag, "Shutdown timed out. Temporary archives may remain.")
-		} else {
-			fmt.Fprintln(c.diag, "Transfer cancelled.")
+	return 130
+}
+
+func (c cli) runTargets(ctx context.Context, ids []string, send func(string) int) int {
+	for i, id := range ids {
+		if ctx.Err() != nil {
+			return c.cancelledTargets(len(ids), i)
 		}
-		return 130
+		if len(ids) > 1 {
+			fmt.Fprintf(c.diag, "Target %d/%d\n", i+1, len(ids))
+		}
+		if code := send(id); code != 0 {
+			if len(ids) > 1 {
+				fmt.Fprintf(c.diag, "Stopped at target %d/%d. %d target(s) not attempted.\n", i+1, len(ids), len(ids)-i-1)
+			}
+			return code
+		}
 	}
+	return 0
 }
 
 func (c cli) summary(result events.TaskCompletedData) int {

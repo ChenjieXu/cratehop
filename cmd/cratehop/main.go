@@ -1,4 +1,4 @@
-// Command cratehop plans image batches offline or sends them to a saved host.
+// Command cratehop plans image batches offline or sends them to saved hosts.
 package main
 
 import (
@@ -19,7 +19,7 @@ import (
 const usage = `CrateHop — move Docker images over SSH
 
   cratehop plan [--json] (--file PATH | IMAGE...)
-  cratehop send --host ID_OR_NAME --yes [options] (--file PATH | IMAGE...)
+  cratehop send --host ID_OR_NAME [--also-host ID_OR_NAME ...] --yes [options] (--file PATH | IMAGE...)
   cratehop hosts       List saved IDs and display names
   cratehop doctor      Check the local Docker connection
   cratehop version     Print the version
@@ -32,7 +32,7 @@ Run cratehop send --help for transfer options.
 type cli struct {
 	in        io.Reader
 	out, diag io.Writer
-	send      func(context.Context, string, []models.ImageInfo, models.TransferOptions, string) int
+	send      func(context.Context, []string, []models.ImageInfo, models.TransferOptions, string) int
 }
 
 func main() {
@@ -72,30 +72,46 @@ func (c cli) batch(ctx context.Context, cmd string, args []string) int {
 	flags := flag.NewFlagSet(cmd, flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	var file, retryFile string
-	var pathErr error
+	var optionErr error
 	flags.Func("file", "read a manifest from `PATH`, or - for stdin", func(path string) error {
 		if file != "" || path == "" {
-			pathErr = errors.New("Use --file once with a nonempty path or - for stdin.")
-			return pathErr
+			optionErr = errors.New("Use --file once with a nonempty path or - for stdin.")
+			return optionErr
 		}
 		file = path
 		return nil
 	})
 	var asJSON, yes, keep bool
 	var host string
+	var additional []string
 	var opts models.TransferOptions
 	if cmd == "plan" {
 		flags.BoolVar(&asJSON, "json", false, "write a JSON plan")
 	} else {
-		flags.Func("retry-file", "record unconfirmed images in a new manifest at `PATH`", func(path string) error {
+		flags.Func("retry-file", "record unconfirmed images in a new manifest at `PATH` (single host only)", func(path string) error {
 			if retryFile != "" || strings.TrimSpace(path) == "" || path == "-" {
-				pathErr = errors.New("Use --retry-file once with a new file path.")
-				return pathErr
+				optionErr = errors.New("Use --retry-file once with a new file path.")
+				return optionErr
 			}
 			retryFile = path
 			return nil
 		})
-		flags.StringVar(&host, "host", "", "saved host ID or unique display name")
+		flags.Func("host", "primary saved host `ID_OR_NAME` (use once)", func(value string) error {
+			if host != "" || strings.TrimSpace(value) == "" {
+				optionErr = errors.New("Use --host once with a nonempty value. Add targets with --also-host.")
+				return optionErr
+			}
+			host = value
+			return nil
+		})
+		flags.Func("also-host", "repeat `ID_OR_NAME` for additional targets, sent in order until one fails or is cancelled", func(value string) error {
+			if strings.TrimSpace(value) == "" {
+				optionErr = errors.New("Each --also-host needs a saved host ID or unique display name.")
+				return optionErr
+			}
+			additional = append(additional, value)
+			return nil
+		})
 		flags.BoolVar(&yes, "yes", false, "authorize this transfer")
 		flags.BoolVar(&opts.Stream, "stream", false, "stream directly into docker load")
 		flags.BoolVar(&opts.Resume, "resume", false, "verify archive and resume interrupted uploads")
@@ -113,8 +129,8 @@ func (c cli) batch(ctx context.Context, cmd string, args []string) int {
 			flags.PrintDefaults()
 			return 0
 		}
-		if pathErr != nil {
-			fmt.Fprintln(c.diag, pathErr)
+		if optionErr != nil {
+			fmt.Fprintln(c.diag, optionErr)
 			return 2
 		}
 		fmt.Fprintf(c.diag, "Invalid arguments. Run cratehop %s --help.\n", cmd)
@@ -124,6 +140,9 @@ func (c cli) batch(ctx context.Context, cmd string, args []string) int {
 		switch {
 		case !yes || strings.TrimSpace(host) == "":
 			fmt.Fprintln(c.diag, "Sending requires --host and --yes. Use plan for an offline preview.")
+			return 2
+		case retryFile != "" && len(additional) > 0:
+			fmt.Fprintln(c.diag, "Cannot combine --retry-file with --also-host. Send to each host separately with a different retry file.")
 			return 2
 		case opts.Concurrency < 1 || opts.Concurrency > 10:
 			fmt.Fprintln(c.diag, "Concurrency must be between 1 and 10.")
@@ -169,9 +188,9 @@ func (c cli) batch(ctx context.Context, cmd string, args []string) int {
 		return 0
 	}
 	if ctx.Err() != nil {
-		return 130
+		return c.cancelledTargets(1+len(additional), 0)
 	}
-	return c.send(ctx, host, batch.Images, opts, retryFile)
+	return c.send(ctx, append([]string{host}, additional...), batch.Images, opts, retryFile)
 }
 
 // The Go flag parser stops at the first positional argument. A bare
