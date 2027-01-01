@@ -32,7 +32,7 @@ Run cratehop send --help for transfer options.
 type cli struct {
 	in        io.Reader
 	out, diag io.Writer
-	send      func(context.Context, string, []models.ImageInfo, models.TransferOptions) int
+	send      func(context.Context, string, []models.ImageInfo, models.TransferOptions, string) int
 }
 
 func main() {
@@ -71,12 +71,12 @@ func (c cli) run(ctx context.Context, args []string) int {
 func (c cli) batch(ctx context.Context, cmd string, args []string) int {
 	flags := flag.NewFlagSet(cmd, flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
-	var file string
-	var fileErr error
+	var file, retryFile string
+	var pathErr error
 	flags.Func("file", "read a manifest from `PATH`, or - for stdin", func(path string) error {
 		if file != "" || path == "" {
-			fileErr = errors.New("Use --file once with a nonempty path or - for stdin.")
-			return fileErr
+			pathErr = errors.New("Use --file once with a nonempty path or - for stdin.")
+			return pathErr
 		}
 		file = path
 		return nil
@@ -87,6 +87,14 @@ func (c cli) batch(ctx context.Context, cmd string, args []string) int {
 	if cmd == "plan" {
 		flags.BoolVar(&asJSON, "json", false, "write a JSON plan")
 	} else {
+		flags.Func("retry-file", "record unconfirmed images in a new manifest at `PATH`", func(path string) error {
+			if retryFile != "" || strings.TrimSpace(path) == "" || path == "-" {
+				pathErr = errors.New("Use --retry-file once with a new file path.")
+				return pathErr
+			}
+			retryFile = path
+			return nil
+		})
 		flags.StringVar(&host, "host", "", "saved host ID or unique display name")
 		flags.BoolVar(&yes, "yes", false, "authorize this transfer")
 		flags.BoolVar(&opts.Stream, "stream", false, "stream directly into docker load")
@@ -105,8 +113,8 @@ func (c cli) batch(ctx context.Context, cmd string, args []string) int {
 			flags.PrintDefaults()
 			return 0
 		}
-		if fileErr != nil {
-			fmt.Fprintln(c.diag, fileErr)
+		if pathErr != nil {
+			fmt.Fprintln(c.diag, pathErr)
 			return 2
 		}
 		fmt.Fprintf(c.diag, "Invalid arguments. Run cratehop %s --help.\n", cmd)
@@ -163,7 +171,7 @@ func (c cli) batch(ctx context.Context, cmd string, args []string) int {
 	if ctx.Err() != nil {
 		return 130
 	}
-	return c.send(ctx, host, batch.Images, opts)
+	return c.send(ctx, host, batch.Images, opts, retryFile)
 }
 
 // The Go flag parser stops at the first positional argument. A bare

@@ -95,7 +95,7 @@ func hostID(hosts []models.Host, selector string) string {
 	return id
 }
 
-func (c cli) transfer(ctx context.Context, host string, images []models.ImageInfo, opts models.TransferOptions) int {
+func (c cli) transfer(ctx context.Context, host string, images []models.ImageInfo, opts models.TransferOptions, retryFile string) (code int) {
 	cfg, err := config.Load()
 	if err != nil {
 		fmt.Fprintln(c.diag, "Cannot read saved hosts. Check the desktop configuration.")
@@ -122,6 +122,28 @@ func (c cli) transfer(ctx context.Context, host string, images []models.ImageInf
 	}
 	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	if retryFile != "" {
+		progress.retry, err = createRetryManifest(retryFile, images)
+		if err != nil {
+			if err == errRetrySize {
+				fmt.Fprintln(c.diag, "Retry manifest exceeds 1 MiB. Split the batch before sending.")
+				return 2
+			}
+			fmt.Fprintln(c.diag, "Cannot create --retry-file. Use a new writable path. No images were sent.")
+			return 1
+		}
+		defer func() {
+			if err := progress.closeRetry(); err != nil {
+				fmt.Fprintln(c.diag, "Cannot update --retry-file. Review the manifest before resending.")
+				if code == 0 {
+					code = 1
+				}
+			}
+		}()
+		if ctx.Err() != nil {
+			return 130
+		}
+	}
 	if _, err := svc.StartTransfer(id, images, opts); err != nil {
 		fmt.Fprintln(c.diag, "Cannot start transfer. Check saved credentials and transfer options.")
 		return 1
@@ -158,9 +180,10 @@ func (c cli) summary(result events.TaskCompletedData) int {
 // Only render validated image names and known status values. Remote command
 // output and log messages can contain sensitive connection details.
 type reporter struct {
-	mu   sync.Mutex
-	out  io.Writer
-	done chan events.TaskCompletedData
+	mu    sync.Mutex
+	out   io.Writer
+	done  chan events.TaskCompletedData
+	retry *retryManifest
 }
 
 func (r *reporter) EmitTaskProgress(events.TaskProgressData) {}
@@ -204,6 +227,9 @@ func (r *reporter) EmitTaskFailed(data events.TaskFailedData) {
 func (r *reporter) EmitTaskStatusChanged(data events.TaskStatusChangedData) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if r.retry != nil && (data.NewStatus == string(models.TaskCompleted) || data.NewStatus == string(models.TaskSkipped)) {
+		r.retry.acknowledge(data.ImageName)
+	}
 	fmt.Fprintf(r.out, "%s\t%s\n", data.ImageName, data.NewStatus)
 }
 func (r *reporter) EmitTaskCompleted(data events.TaskCompletedData) { r.done <- data }
