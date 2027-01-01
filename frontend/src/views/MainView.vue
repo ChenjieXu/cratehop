@@ -2,7 +2,7 @@
 import { computed, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useDark, useToggle } from '@vueuse/core'
-import { Boxes, Activity, History, Moon, Sun, Languages, Terminal, Settings2, ArrowRight, Square, Pause, Play, Server, CheckCheck, SlidersHorizontal, ChevronUp } from 'lucide-vue-next'
+import { Copy, Boxes, Activity, History, Moon, Sun, Languages, Terminal, Settings2, ArrowRight, Square, Pause, Play, Server, CheckCheck, SlidersHorizontal, ChevronUp } from 'lucide-vue-next'
 import HostConfig from '@/components/HostConfig.vue'
 import SidebarOptions from '@/components/SidebarOptions.vue'
 import TransferReview from '@/components/TransferReview.vue'
@@ -52,7 +52,7 @@ const previous = computed(() => {
   const last = lastDestination.value
   if (!host || !last || sameTarget(host, last) || tasks.isRunning) return
   const selection = new Set(selected.value.map(image => image.fullName))
-  if (tasks.taskStatus?.tasks.some(task =>
+  if (tasks.taskStatus?.tasks?.some(task =>
     (task.status === 'failed' || task.status === 'cancelled') &&
     selection.has(task.imageName + ':' + task.imageTag))) return last
 })
@@ -99,23 +99,28 @@ async function run(action: 'start'|'pause'|'stop') {
     toast({ title:t('work.error'), description:configErrorText(e, t), variant:'destructive' })
   } finally { pending.value = false }
 }
-async function retry() {
-  const batch = tasks.taskStatus
-  if (!batch || locked.value) return
-  const expected = batch.failedImages + (batch.cancelledImages ?? 0)
-  // The completion event can arrive without a full final snapshot.
-  if (!images.selectUnfinished(batch.tasks, expected)) {
-    pending.value = true
-    try { await tasks.refreshStatus() }
-    catch { /* A partial retry must not replace the current selection. */ }
-    finally { pending.value = false }
-    const latest = tasks.taskStatus
-    if (latest?.id !== batch.id || latest.isRunning || !images.selectUnfinished(latest.tasks, expected)) {
-      toast({title:t('work.resultsMissing'), variant:'destructive'})
+async function useUnfinished(action: 'copy' | 'select') {
+  if (locked.value) return
+  pending.value = true
+  try {
+    const rows = await tasks.finalResults()
+    if (!rows || rows !== tasks.taskStatus?.tasks || tasks.isRunning) {
+      toast({ title:t('work.resultsMissing'), variant:'destructive' })
       return
     }
-  }
-  tab.value = 'images'
+    if (action === 'select') {
+      if (images.selectUnfinished(rows)) tab.value = 'images'
+      return
+    }
+    const { count, needsSplit } = await images.copyUnfinished(rows)
+    if (count) toast({
+      title:t('manifest.copied', {n:count}),
+      description:needsSplit ? t('manifest.split') : undefined,
+      variant:needsSplit ? 'warning' : 'success',
+    })
+  } catch {
+    toast({ title:t(action === 'copy' ? 'manifest.copyError' : 'work.resultsMissing'), variant:'destructive' })
+  } finally { pending.value = false }
 }
 
 function language() {
@@ -157,9 +162,14 @@ function language() {
         <ImageTable :can-refresh="!!hosts.currentHost && !locked" @refresh="refreshRemote" @sample="imageInput?.previewExample(sampleList)" />
       </section>
       <section v-if="tab==='tasks'" class="scrollview">
-        <div class="queue-head">
+        <div class="queue-head flex-wrap">
           <h1>{{ t('progress.title') }}</h1>
-          <button v-if="!locked && tasks.taskStatus && (tasks.taskStatus.failedImages || tasks.taskStatus.cancelledImages)" class="action" @click="retry">{{ t('work.retry') }}</button>
+          <template v-if="!tasks.isRunning && tasks.taskStatus && (tasks.taskStatus.failedImages || tasks.taskStatus.cancelledImages)">
+            <button class="action" :disabled="pending" :title="t('work.copyUnfinishedHint')" @click="useUnfinished('copy')">
+              <Copy />{{ t('work.copyUnfinished') }}
+            </button>
+            <button class="action" :disabled="pending" @click="useUnfinished('select')">{{ t('work.retry') }}</button>
+          </template>
         </div>
         <ProgressPanel />
       </section>

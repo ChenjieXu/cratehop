@@ -375,3 +375,76 @@ it('does not replace the selection with a partial set of failed rows', () => {
   expect(store.selectUnfinished(tasks, 2)).toBe(false)
   expect(store.selectedImages.map(i => i.fullName)).toEqual(['keep:one'])
 })
+
+function finishedBatch() {
+  const value = runningBatch()
+  Object.assign(value, { isRunning:false, failedImages:1, cancelledImages:1 })
+  value.tasks[0].status = 'failed'
+  value.tasks[1].status = 'cancelled'
+  return value
+}
+
+it('uses a complete snapshot directly and recovers missing rows once for the same batch', async () => {
+  const store = useTaskStore()
+  store.taskStatus = finishedBatch()
+  expect(await store.finalResults()).toHaveLength(2)
+  expect(GetTaskStatus).not.toHaveBeenCalled()
+  store.taskStatus.tasks.pop()
+  vi.mocked(GetTaskStatus).mockResolvedValueOnce(finishedBatch())
+  expect(await store.finalResults()).toHaveLength(2)
+  expect(GetTaskStatus).toHaveBeenCalledOnce()
+})
+
+it.each(['partial','old','running','duplicate','mismatch','injected','unavailable'])(
+  'rejects %s refreshed results without replacing the visible batch', async kind => {
+    const store = useTaskStore()
+    store.taskStatus = finishedBatch()
+    store.taskStatus.tasks[1].status = 'pending'
+    const current = store.taskStatus
+    const next = finishedBatch()
+    if (kind === 'partial') next.tasks.pop()
+    if (kind === 'old') next.id = 'old'
+    if (kind === 'running') next.isRunning = true
+    if (kind === 'duplicate') next.tasks[1].id = next.tasks[0].id
+    if (kind === 'mismatch') next.tasks[1].status = 'failed'
+    if (kind === 'injected') next.tasks[1].imageName = 'other\nextra'
+    if (kind === 'unavailable') vi.mocked(GetTaskStatus).mockRejectedValueOnce(new Error('offline'))
+    else vi.mocked(GetTaskStatus).mockResolvedValueOnce(next)
+    expect(await store.finalResults()).toBeUndefined()
+    expect(store.taskStatus).toBe(current)
+  },
+)
+
+it('discards old results if another transfer takes over during refresh', async () => {
+  const store = useTaskStore()
+  store.taskStatus = finishedBatch()
+  store.taskStatus.tasks.pop()
+  const pending = Promise.withResolvers<models.TaskStatus>()
+  vi.mocked(GetTaskStatus).mockReturnValueOnce(pending.promise)
+  const result = store.finalResults()
+  store.taskStatus = Object.assign(runningBatch(), { id:'new' })
+  pending.resolve(finishedBatch())
+  expect(await result).toBeUndefined()
+  expect(store.taskStatus.id).toBe('new')
+})
+
+it('does not accept a different image under the same batch and row ID', async () => {
+  const store = useTaskStore()
+  store.taskStatus = finishedBatch()
+  store.taskStatus.tasks.pop()
+  const replaced = finishedBatch()
+  replaced.tasks[0].imageName = 'unrelated'
+  vi.mocked(GetTaskStatus).mockResolvedValueOnce(replaced)
+  expect(await store.finalResults()).toBeUndefined()
+  expect(store.taskStatus.tasks[0].imageName).toBe('foo')
+})
+
+it('checks apparently complete rows against the completion event before copying', async () => {
+  const store = useTaskStore()
+  store.taskStatus = finishedBatch()
+  store.addHistoryRecord({ id:'current', status:'cancelled', total:2, completed:0,
+    failed:0, cancelled:2, skipped:0, duration:'1s', host:'target', time:'now' })
+  vi.mocked(GetTaskStatus).mockResolvedValueOnce(finishedBatch())
+  expect(await store.finalResults()).toBeUndefined()
+  expect(GetTaskStatus).toHaveBeenCalledOnce()
+})

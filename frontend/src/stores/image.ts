@@ -5,6 +5,12 @@ import { maxBatchImages, maxManifestBytes } from '../utils/manifest'
 import { ClipboardSetText } from '../../wailsjs/runtime/runtime'
 import { ListRemoteTags } from '../../wailsjs/go/main/App'
 
+type ResultRow = Pick<models.ImageTask, 'status' | 'imageName' | 'imageTag'>
+
+function unfinished(tasks: ResultRow[]) {
+  return tasks.filter(task => task.status === 'failed' || task.status === 'cancelled')
+}
+
 export interface ImageItem {
   name: string
   tag: string
@@ -112,8 +118,16 @@ export const useImageStore = defineStore('image', () => {
     return additions.length
   }
 
-  async function copySelected() {
-    const names = selectedImages.value.map(image => image.fullName)
+  function copySelected() {
+    return copyNames(selectedImages.value.map(image => image.fullName))
+  }
+
+  function copyUnfinished(tasks: ResultRow[]) {
+    const names = unfinished(tasks).map(row => row.imageName + ':' + row.imageTag)
+    return copyNames([...new Set(names)])
+  }
+
+  async function copyNames(names: string[]) {
     if (!names.length) return { count:0, needsSplit:false }
     const text = names.join('\n') + '\n'
     if (!await ClipboardSetText(text)) throw new Error('Clipboard unavailable')
@@ -156,8 +170,8 @@ export const useImageStore = defineStore('image', () => {
   }
 
   const remoteError = ref('')
-  function selectUnfinished(tasks: {status:string, imageName:string, imageTag:string}[], expected = 1) {
-    const retryable = tasks.filter(task => task.status === 'failed' || task.status === 'cancelled')
+  function selectUnfinished(tasks: ResultRow[], expected = 1) {
+    const retryable = unfinished(tasks)
     if (!retryable.length || retryable.length < expected) return false
     resetFilter()
     const index = new Map(images.value.map(item => [item.fullName, item]))
@@ -219,6 +233,7 @@ export const useImageStore = defineStore('image', () => {
     batchImport,
     manifestSummary,
     copySelected,
+    copyUnfinished,
     setRemoteExists,
     selectUnfinished,
     checkRemoteStatus,

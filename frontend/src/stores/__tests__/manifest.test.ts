@@ -85,3 +85,32 @@ it.each([
   expect(await store.copySelected()).toEqual({count, needsSplit})
   expect(vi.mocked(ClipboardSetText).mock.calls[0][0].trimEnd().split('\n')).toHaveLength(count)
 })
+
+it('copies unique failed and cancelled references in batch order without touching the queue', async () => {
+  const store = useImageStore()
+  store.addImage('keep', 'one')
+  store.query = 'hidden'
+  store.filter = 'missing'
+  const original = JSON.stringify(store.$state)
+  const failed = { status:'failed', imageName:'registry.test:5000/team/api', imageTag:'v1',
+    error:'secret@host /private/file', remotePath:'/private/archive' }
+  vi.mocked(ClipboardSetText).mockResolvedValue(true)
+  const result = await store.copyUnfinished([
+    failed, { ...failed, status:'completed', imageName:'done' },
+    { ...failed, status:'cancelled', imageName:'other' },
+    { ...failed, status:'skipped', imageName:'skipped' }, failed,
+  ])
+  expect(result).toEqual({ count:2, needsSplit:false })
+  expect(ClipboardSetText).toHaveBeenCalledExactlyOnceWith('registry.test:5000/team/api:v1\nother:v1\n')
+  expect(JSON.stringify(store.$state)).toBe(original)
+})
+
+it('does not write an empty list and reports a clipboard failure without selecting retry rows', async () => {
+  const store = useImageStore()
+  const row = { status:'completed', imageName:'done', imageTag:'one' }
+  expect((await store.copyUnfinished([row])).count).toBe(0)
+  expect(ClipboardSetText).not.toHaveBeenCalled()
+  vi.mocked(ClipboardSetText).mockResolvedValue(false)
+  await expect(store.copyUnfinished([{ ...row, status:'failed' }])).rejects.toThrow()
+  expect(store.images).toHaveLength(0)
+})

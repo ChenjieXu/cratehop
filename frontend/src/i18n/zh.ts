@@ -44,7 +44,9 @@ export default {
     reset: '清除筛选',
   },
   work: {
-    resultsMissing: '部分任务结果尚未读取，请稍后重试。已保留当前选择。',
+    resultsMissing: '任务结果不完整或已更新。请重试，当前选择未变。',
+    copyUnfinished: '复制未完成清单',
+    copyUnfinishedHint: '仅复制失败或已取消的镜像，每行一个，保留当前选择',
     refreshRemote: '刷新远端镜像清单',
     resumeHint: '断线后最多重连两次。远端须有 sha256sum 或 shasum。中断时保留残片，校验通过后续传。',
     retry: '选中未完成的镜像',

@@ -45,6 +45,37 @@ export interface HistoryRecord {
 
 const terminal = new Set(['completed', 'failed', 'skipped', 'cancelled'])
 
+// Compare individual task IDs and terminal counts before deduplicating image references.
+function completeSnapshot(status: models.TaskStatus, expected: models.TaskStatus, record?: HistoryRecord) {
+  const summary = record ?? {
+    total:expected.totalImages, completed:expected.completedImages, skipped:expected.skippedImages,
+    failed:expected.failedImages, cancelled:expected.cancelledImages ?? 0,
+  }
+  if (!status.id || status.id !== expected.id || status.isRunning !== false ||
+    status.totalImages !== summary.total || status.tasks?.length !== summary.total ||
+    status.completedImages !== summary.completed || status.skippedImages !== summary.skipped ||
+    status.failedImages !== summary.failed || (status.cancelledImages ?? 0) !== summary.cancelled) return false
+  const ids = new Map<string, models.ImageTask>()
+  const counts = new Map<string, number>()
+  for (const task of status.tasks) {
+    if (!task.id || ids.has(task.id) || !terminal.has(task.status)) return false
+    if (!task.imageName || !task.imageTag || task.imageName.startsWith('/') ||
+      /[\s@]/.test(task.imageName) || /[\s@:/]/.test(task.imageTag)) return false
+    ids.set(task.id, task)
+    counts.set(task.status, (counts.get(task.status) ?? 0) + 1)
+  }
+  if (status !== expected) {
+    for (const row of expected.tasks ?? []) {
+      const current = ids.get(row.id)
+      if (!current || current.imageName !== row.imageName || current.imageTag !== row.imageTag) return false
+    }
+  }
+  return (counts.get('completed') ?? 0) === summary.completed &&
+    (counts.get('skipped') ?? 0) === summary.skipped &&
+    (counts.get('failed') ?? 0) === summary.failed &&
+    (counts.get('cancelled') ?? 0) === summary.cancelled
+}
+
 export const useTaskStore = defineStore('task', () => {
   const taskStatus = ref<models.TaskStatus | null>(null)
   const logs = ref<LogEntry[]>([])
@@ -53,7 +84,7 @@ export const useTaskStore = defineStore('task', () => {
   const isRunning = computed(() => taskStatus.value?.isRunning ?? false)
   const overallProgress = computed(() => taskStatus.value?.overallProgress ?? 0)
 
-  const tasksById = computed(() => new Map(taskStatus.value?.tasks.map(task => [task.id, task])))
+  const tasksById = computed(() => new Map(taskStatus.value?.tasks?.map(task => [task.id, task])))
   const totalSpeed = ref(0)
   const stream = ref(false)
   const target = ref('')
@@ -62,7 +93,7 @@ export const useTaskStore = defineStore('task', () => {
     return s ? s.completedImages + s.skippedImages + s.failedImages + (s.cancelledImages ?? 0) : 0
   })
   watch(taskStatus, batch => {
-    totalSpeed.value = batch?.tasks.reduce((sum, task) => sum + (task.speed || 0), 0) ?? 0
+    totalSpeed.value = batch?.tasks?.reduce((sum, task) => sum + (task.speed || 0), 0) ?? 0
   }, { flush: 'sync' })
   let requestId = 0
   let eventVersion = 0
@@ -255,7 +286,18 @@ export const useTaskStore = defineStore('task', () => {
     await refreshStatus()
   }
 
-  async function refreshStatus() {
+  async function finalResults() {
+    const batch = taskStatus.value
+    if (!batch || batch.isRunning) return
+    const valid = (status: models.TaskStatus) => taskStatus.value === batch &&
+      completeSnapshot(status, batch, history.value.find(record => record.id === batch.id))
+    if (valid(batch)) return batch.tasks
+    // A completion event may carry only the counts. Never substitute a different batch.
+    const refreshed = await refreshStatus(valid).catch(() => undefined)
+    if (refreshed && refreshed === taskStatus.value) return refreshed.tasks
+  }
+
+  async function refreshStatus(accept?: (status: models.TaskStatus) => boolean) {
     const request = ++requestId
     const version = eventVersion
     const status = await GetTaskStatus()
@@ -263,7 +305,9 @@ export const useTaskStore = defineStore('task', () => {
     // overwrite newer per-image events while crossing the native bridge.
     if (!status || request !== requestId) return
     if (status.isRunning && (version !== eventVersion || history.value.some(record => record.id === status.id))) return
+    if (accept && !accept(status)) return
     taskStatus.value = status
+    return taskStatus.value
   }
 
   async function fetchLogs() {
@@ -302,6 +346,7 @@ export const useTaskStore = defineStore('task', () => {
     startTransfer,
     stopTransfer,
     refreshStatus,
+    finalResults,
     fetchLogs,
     clearLogs,
     addHistoryRecord,
