@@ -23,7 +23,7 @@ On Windows, run `.\cratehop.exe` or build with `-o cratehop.exe` first. The [exa
 
 Choose one input source. In the 0.3.1 preview, a repeated or empty `--file` fails before any transfer. Combine multiple lists into one manifest or use standard input. Write `plan --json=false nginx` for plain text. Use `plan --json -- false` to preview an image literally named `false`. In v0.3.0, `plan --json false nginx` adds `false:latest` to the plan.
 
- Put flags before positional images and pass exactly one reference per argument. Use `--file` or standard input for multiline lists and comments.
+Put flags before positional images and pass exactly one reference per argument. Use `--file` or standard input for multiline lists and comments.
 
 ```sh
 ./cratehop plan nginx:1.27-alpine redis:7.4 alpine

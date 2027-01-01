@@ -50,3 +50,18 @@ Use `darwin`, `linux` or `windows` with `amd64` or `arm64`. Desktop builds run o
 - Inspect archives and repository history for credentials, personal data and machine-specific paths. Review the [security policy](https://github.com/ChenjieXu/cratehop/blob/main/.github/SECURITY.md), owner, support contact, license, artifact signing and release notes. If signing changes any bytes, generate and verify a fresh set of evidence for those final artifacts.
 
 On GitHub, [CI](https://github.com/ChenjieXu/cratehop/blob/main/.github/workflows/ci.yml) runs checks and builds on three host systems. Manual dispatch can request `prepare_candidate` to upload review artifacts for 14 days. A separate `live_docker` option runs the Linux local-engine check. The workflow has read-only repository permissions and creates no release, tag or deployment.
+
+## Verify public downloads
+
+The candidate verifier expects one target. The public release combines six CLI archives, three desktop archives (Apple silicon, Linux x64 and Windows x64), the source ZIP and the offline planner. Download all 13 assets, including the two manifests, into an empty directory. Run from the current checkout with GitHub CLI and Python 3.10+.
+
+```sh
+tag=v0.3.0
+commit=$(gh api "repos/ChenjieXu/cratehop/commits/$tag" --jq .sha)
+gh release download "$tag" --repo ChenjieXu/cratehop --dir downloads
+python3 -B scripts/release.py verify-release downloads --tag "$tag" --commit "$commit"
+```
+
+The read-only **Check public downloads** workflow repeats this on publication or manual dispatch. It checks the tag, commit, source ZIP comment, archive layout, byte counts and both manifests. It never launches downloads. A passing check does not authenticate the publisher or prove that every binary runs. Compare the commit with the one recorded during review.
+
+Native preparation now runs the packaged CLI outside the checkout against both bundled examples. Cross-built binaries still need their own target checks. If a public check fails, pause promotion, compare the failed assets with the reviewed candidates and record the affected targets. Publish corrected bytes under a new version and keep the original tag intact.

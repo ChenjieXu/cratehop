@@ -42,3 +42,11 @@ Choose the operating system and CPU of the computer **running CrateHop**. The de
 Compare the downloaded file with the [release checksums](https://github.com/ChenjieXu/cratehop/releases/download/v0.3.0/SHA256SUMS) before opening it. The macOS desktop preview is ad hoc signed and has no Apple notarization. The Windows desktop preview is unsigned. Linux desktop requires GTK 3 and WebKitGTK 4.1.
 
 See [what changed](CHANGELOG.md), [how transfers work](architecture.md) or [how to recover an interrupted upload](troubleshooting.md#recover-without-losing-data).
+
+## Upgrade and roll back
+
+Finish active transfers and close both clients. Keep the old executable and unpack the new version into a separate directory. Compare the archive digest with the matching entry in that version's `SHA256SUMS`. Use `shasum -a 256 FILE` on macOS, `sha256sum FILE` on Linux or `Get-FileHash FILE -Algorithm SHA256` in PowerShell.
+
+The desktop and CLI share `config.yaml`. Keep a private backup before changing versions. Its directory is `~/Library/Application Support/docker-mover/` on macOS, `~/.config/docker-mover/` on Linux or `%APPDATA%\docker-mover\` on Windows. Credentials in the system keyring are separate.
+
+In the new directory, [run the CLI sample](cli.md#try-an-offline-plan) or preview the desktop sample before using a saved host. Check the selected destination again. If startup fails, close the new client and return to the previous executable. A rollback cannot undo remote loads or restore overwritten tags. Review the v0.3.0 limitation above before sending.

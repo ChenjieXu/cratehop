@@ -8,6 +8,8 @@
 
 ![CrateHop with four selected images and the destination inventory, using example data](docs/screenshots/dark.png)
 
+[Choose a package for your OS and CPU](https://cratehop.xiaolaohu.space/#get-the-right-package) · [Verify, upgrade or roll back](docs/index.md#upgrade-and-roll-back)
+
 ## Try it without a Docker daemon
 
 **[Download the offline planner](https://github.com/ChenjieXu/cratehop/releases/download/v0.3.0/CrateHop-0.3.0-planner.html)** · [What changed](docs/CHANGELOG.md) · [Build and verify packages](docs/RELEASING.md)

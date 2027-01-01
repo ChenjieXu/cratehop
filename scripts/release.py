@@ -14,7 +14,8 @@ from pathlib import Path, PurePosixPath
 if __package__:
     from . import notices, planner
 else:
-    import notices, planner
+    import notices
+    import planner
 
 ROOT = Path(__file__).resolve().parents[1]
 CLI_FILES = (
@@ -120,9 +121,41 @@ def verify(folder):
     if type(report["cli_only"]) is not bool or not re.fullmatch(r"[0-9a-f]{40,64}", report["commit"]):
         raise ValueError("Invalid source revision or package mode")
     files = expected(report["version"], report["target"], report["cli_only"])
+    verify_files(folder, files, report["sha256"])
+
+
+def verify_release(folder, tag, commit):
+    """Verify the consolidated public downloads against the selected Git tag."""
+    if not re.fullmatch("v" + VERSION, tag) or not re.fullmatch("[0-9a-f]{40}", commit):
+        raise ValueError("Expected a version tag and full commit SHA")
+    if any(f.is_symlink() or not f.is_file() for f in folder.iterdir()):
+        raise ValueError("Release directory must contain regular files only")
+    report = read_json(folder / "release.json")
+    v = tag[1:]
+    if (report["repository"], report["tag"], report["version"], report["commit"]) != (
+            "ChenjieXu/cratehop", tag, v, commit):
+        raise ValueError("Release metadata does not match the selected tag")
+    files = {}
+    for target in ("darwin-arm64", "linux-amd64", "windows-amd64"):
+        files.update(expected(v, target, False))
+    for target in ("darwin-amd64", "linux-arm64", "windows-arm64"):
+        files.update(expected(v, target, True))
+    assets = report["assets"]
+    if set(assets) != set(files):
+        raise ValueError("Incomplete release matrix")
+    for name in files:
+        if assets[name]["size"] != (folder / name).stat().st_size:
+            raise ValueError(f"Unexpected size for {name}")
+    verify_files(folder, files, {name: assets[name]["sha256"] for name in files})
+    with zipfile.ZipFile(folder / f"CrateHop-{v}-source.zip") as source:
+        if source.comment != commit.encode():
+            raise ValueError("Source ZIP commit mismatch")
+
+
+def verify_files(folder, files, hashes):
     if {p.name for p in folder.iterdir()} != set(files) | {"release.json", "SHA256SUMS"}:
         raise ValueError("Missing or unrelated artifacts")
-    if report["sha256"] != {name: digest(folder / name) for name in files}:
+    if hashes != {name: digest(folder / name) for name in files}:
         raise ValueError("Artifact digest mismatch")
     if (folder / "SHA256SUMS").read_bytes() != checksums(folder, files):
         raise ValueError("Checksum file mismatch")
@@ -132,7 +165,8 @@ def verify(folder):
             if "WebAssembly.instantiate" not in text or "@@WASM_BASE64@@" in text:
                 raise ValueError("Unbuilt planner")
         else:
-            check_archive(folder / name, kind, report["target"].split("-")[0], report["version"])
+            parts = name.split("-")
+            check_archive(folder / name, kind, parts[3] if kind != "source" else "", parts[1])
 
 
 def run(*cmd, **kw):
@@ -145,6 +179,27 @@ def archive(dest, files, terms):
         z.writestr("ThirdPartyNotices.txt", terms)
         for file, name in files:
             z.write(file, name)
+
+
+def smoke_cli(archive_path, exe, version):
+    """Run only our freshly built native package outside the source tree."""
+    with tempfile.TemporaryDirectory() as tmp, zipfile.ZipFile(archive_path) as z:
+        binary = Path(z.extract(exe, tmp))
+        binary.chmod(0o755)
+        if subprocess.check_output([binary, "version"], cwd=tmp, text=True, timeout=15).strip() != version:
+            raise ValueError("CLI version mismatch")
+        for name, status, images, duplicates, issues in (
+            ("images", 0, ["nginx:1.27-alpine", "redis:7.4", "alpine:latest"], 1, []),
+            ("invalid", 2, ["alpine:3.21"], 0, [{"line": 3, "code": "invalid_reference"},
+                                               {"line": 4, "code": "digest_unsupported"}]),
+        ):
+            sample = f"examples/{name}.txt"
+            z.extract(sample, tmp)
+            result = subprocess.run([binary, "plan", "--file", sample, "--json"], cwd=tmp,
+                                    stdout=subprocess.PIPE, timeout=15)
+            if result.returncode != status or json.loads(result.stdout) != {
+                    "images": images, "duplicates": duplicates, "issues": issues}:
+                raise ValueError(f"Packaged CLI failed on {sample}")
 
 
 def prepare(folder, cli_only):
@@ -172,10 +227,10 @@ def prepare(folder, cli_only):
         binary = Path(work) / exe
         run("go", "build", "-trimpath", "-mod=readonly", "-ldflags=-s -w", "-o", str(binary),
             "./cmd/cratehop", env=dict(os.environ, CGO_ENABLED="0"))
-        if (system, arch) == (host, cpu) and run(str(binary), "version") != v:
-            raise ValueError("CLI version mismatch")
         files = [(binary, exe)] + [(ROOT / p, p) for p in CLI_FILES]
         archive(packages["cli"], files, notices.generate_cli(ROOT))
+        if (system, arch) == (host, cpu):
+            smoke_cli(packages["cli"], exe, v)
         if not cli_only:
             terms = notices.generate(ROOT)
             app = ROOT / "build/bin/CrateHop.app"
@@ -217,10 +272,16 @@ def main():
     pack.add_argument("--output", type=Path, required=True)
     pack.add_argument("--cli-only", action="store_true")
     commands.add_parser("verify").add_argument("folder", type=Path)
+    public = commands.add_parser("verify-release")
+    public.add_argument("folder", type=Path)
+    public.add_argument("--tag", required=True)
+    public.add_argument("--commit", required=True)
     opts = ap.parse_args()
     try:
         if opts.command == "verify":
             verify(opts.folder)
+        elif opts.command == "verify-release":
+            verify_release(opts.folder, opts.tag, opts.commit)
         elif opts.command == "check":
             print(source_version())
         else:
@@ -233,7 +294,7 @@ def main():
                 stage.mkdir()
                 prepare(stage, opts.cli_only)
                 stage.rename(folder)
-    except (OSError, ValueError, KeyError, TypeError, zipfile.BadZipFile, subprocess.CalledProcessError) as err:
+    except (OSError, ValueError, KeyError, TypeError, zipfile.BadZipFile, subprocess.SubprocessError) as err:
         ap.error(str(err))
 
 

@@ -1,3 +1,4 @@
+import json
 import posixpath
 import re
 import tempfile
@@ -81,6 +82,17 @@ class CandidateTests(unittest.TestCase):
         with patch.object(release, "ROOT", self.folder), self.assertRaisesRegex(ValueError, "CLI"):
             release.source_version()
 
+    def test_native_zip_runs_the_documented_examples(self):
+        import os
+        exe = "cratehop.exe" if os.name == "nt" else "cratehop"
+        binary = self.folder / exe
+        release.run("go", "build", "-o", str(binary), "./cmd/cratehop")
+        files = [(binary, exe)] + [(release.ROOT / f, f) for f in release.CLI_FILES]
+        release.archive(self.archive, files, "fixture")
+        release.smoke_cli(self.archive, exe, release.source_version())
+        with self.assertRaisesRegex(ValueError, "version mismatch"):
+            release.smoke_cli(self.archive, exe, "9.9.9")
+
     def test_cli_build_graph_has_no_gui(self):
         deps = release.run("go", "list", "-deps", "./cmd/cratehop")
         self.assertFalse(any(p.startswith("github.com/wailsapp/") for p in deps.splitlines()))
@@ -116,3 +128,69 @@ class CandidateTests(unittest.TestCase):
         release.check_bundle_version(body, "0.3.0")
         with self.assertRaisesRegex(ValueError, "version mismatch"):
             release.check_bundle_version(body, "0.2.0")
+
+
+class PublishedTests(unittest.TestCase):
+    def setUp(self):
+        from unittest.mock import patch
+
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.folder = Path(temp.name)
+        self.commit = "a" * 40
+        self.assets = {}
+        for target in ("darwin-amd64", "darwin-arm64", "linux-amd64", "linux-arm64",
+                       "windows-amd64", "windows-arm64"):
+            cli_only = target not in ("darwin-arm64", "linux-amd64", "windows-amd64")
+            for name, kind in release.expected("0.3.0", target, cli_only).items():
+                path = self.folder / name
+                if kind == "source":
+                    with zipfile.ZipFile(path, "w") as z:
+                        z.comment = self.commit.encode()
+                else:
+                    path.write_bytes(b"WebAssembly.instantiate")
+                self.assets[name] = {"size": path.stat().st_size, "sha256": release.digest(path)}
+        self.report = dict(repository="ChenjieXu/cratehop", tag="v0.3.0", version="0.3.0",
+                           commit=self.commit, assets=self.assets)
+        # Archive layout has independent tests above.
+        archives = patch.object(release, "check_archive")
+        self.addCleanup(archives.stop)
+        self.check = archives.start()
+
+    def verify(self):
+        (self.folder / "release.json").write_text(json.dumps(self.report))
+        (self.folder / "SHA256SUMS").write_bytes(release.checksums(self.folder, self.assets))
+        release.verify_release(self.folder, "v0.3.0", self.commit)
+
+    def test_public_matrix(self):
+        self.verify()
+        self.assertEqual(self.check.call_count, 10)
+
+    def test_incomplete_even_with_regenerated_checksums(self):
+        name = next(iter(self.assets))
+        del self.assets[name]
+        (self.folder / name).unlink()
+        with self.assertRaises(ValueError):
+            self.verify()
+
+    def test_wrong_tag_commit_or_repository(self):
+        for field, value in (("tag", "v0.4.0"), ("commit", "b"*40), ("repository", "other/repo")):
+            old = self.report[field]
+            self.report[field] = value
+            with self.assertRaises(ValueError):
+                self.verify()
+            self.report[field] = old
+
+    def test_stale_source_archive(self):
+        self.commit = self.report["commit"] = "c" * 40
+        with self.assertRaisesRegex(ValueError, "Source"):
+            self.verify()
+
+    def test_changed_size_or_digest(self):
+        asset = next(iter(self.assets.values()))
+        for field, value in (("size", 0), ("sha256", "0"*64)):
+            old = asset[field]
+            asset[field] = value
+            with self.assertRaises(ValueError):
+                self.verify()
+            asset[field] = old

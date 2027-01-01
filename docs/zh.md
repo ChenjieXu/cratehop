@@ -58,3 +58,10 @@
 ```
 
 `plan` 不连接 Docker 或服务器。实际发送需要桌面端保存的主机和显式确认参数 `--yes`。详见[命令行手册](cli.md)。
+
+## 升级或退回旧版
+
+1. 等待传输结束，关闭桌面和命令行程序。将新包解压到单独目录，保留旧程序。核对同一版的 `SHA256SUMS`，macOS 可用 `shasum -a 256 文件名`，Linux 用 `sha256sum 文件名`，Windows PowerShell 用 `Get-FileHash 文件名 -Algorithm SHA256`。
+2. 桌面和命令行共用主机配置。先在本机备份 `config.yaml`。macOS 位于 `~/Library/Application Support/docker-mover/`，Linux 位于 `~/.config/docker-mover/`，Windows 位于 `%APPDATA%\docker-mover\`。系统钥匙串中的密码需要另行管理，切勿把配置放到公开问题里。
+3. 在新目录中运行 `./cratehop version` 和 `./cratehop plan --file examples/images.txt --json`。Windows 请用 `.\cratehop.exe`。桌面版可直接预览示例。确认示例结果符合预期，再复核保存的目标主机。
+4. 如果新程序无法启动，先退出再切回保留的旧程序。回退程序不会撤销已执行的远端加载，也不会恢复已覆盖的镜像标签。使用 v0.3.0 时请留意本页开头的限制。

@@ -8,6 +8,8 @@
 
 ![CrateHop 镜像队列与远端标签对照，使用示例主机和镜像](docs/screenshots/queue.png)
 
+[按系统和芯片选择安装包](https://cratehop.xiaolaohu.space/#get-the-right-package) · [校验、升级与回退](docs/zh.md#升级或退回旧版)
+
 ## 不启动 Docker 也能试用
 
 **[下载离线检查器](https://github.com/ChenjieXu/cratehop/releases/download/v0.3.0/CrateHop-0.3.0-planner.html)** · [版本记录](docs/CHANGELOG.md) · [构建与校验发布包](docs/RELEASING.md)
