@@ -2,6 +2,10 @@
 
 ## CrateHop 0.3.1 preview (unreleased)
 
+- Reject empty or repeated `--file` options and ambiguous `plan --json false` input. Use `--json=false` to disable JSON or `--` before a literal image name.
+- Check the architecture of each packaged program and both bundled manifests with the extracted native CLI. Assemble and verify the cross-platform downloads from one commit during manual CI runs.
+- Keep unsaved planner text after failed file imports. Disable copy and download until the active list is checked again.
+- Show specific SCP and resumable upload checks without printing remote output in CLI errors.
 - Keep the destination stable when another host is edited. Require a new choice if a saved destination disappears, and show both endpoints when retrying unfinished images on a different host.
 - Protect host and credential updates across CrateHop windows. Reject stale configuration snapshots as well as blank or duplicate host IDs.
 - Recheck an already uploaded archive after a lost SSH acknowledgement. A matching private file can be loaded without retransmission.

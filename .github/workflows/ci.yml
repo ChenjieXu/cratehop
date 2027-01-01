@@ -53,9 +53,12 @@ jobs:
       - name: Select the SDK from the active Xcode toolchain
         if: runner.os == 'macOS'
         run: |
-          echo "SDKROOT=$(xcrun --sdk macosx --show-sdk-path)" >> "$GITHUB_ENV"
-          echo "CGO_CFLAGS=-O2 -g -mmacosx-version-min=13.0" >> "$GITHUB_ENV"
-          echo "CGO_LDFLAGS=-O2 -g -mmacosx-version-min=13.0" >> "$GITHUB_ENV"
+          sdk_root=$(xcrun --sdk macosx --show-sdk-path)
+          {
+            echo "SDKROOT=$sdk_root"
+            echo "CGO_CFLAGS=-O2 -g -mmacosx-version-min=13.0"
+            echo "CGO_LDFLAGS=-O2 -g -mmacosx-version-min=13.0"
+          } >> "$GITHUB_ENV"
       - name: Install Linux GUI headers
         if: runner.os == 'Linux'
         run: |
@@ -121,24 +124,57 @@ jobs:
           if [[ "$RUNNER_OS" == Linux ]]; then flags=(-tags webkit2_41); fi
           wails build -m -s -skipbindings -skipembedcreate -nosyncgomod -trimpath "${flags[@]}"
 
-      - name: Build and verify native candidates
+      - name: Build the native bundle and the other CLI architecture
         if: github.event_name == 'workflow_dispatch' && inputs.prepare_candidate
         run: |
-          python -B scripts/release.py prepare --output build/bin/candidate
-          python -B scripts/release.py verify build/bin/candidate
+          python -B scripts/release.py prepare --output build/bin/candidates/native
+          case "$(go env GOHOSTARCH)" in
+            amd64) other=arm64 ;;
+            arm64) other=amd64 ;;
+            *) exit 1 ;;
+          esac
+          GOARCH="$other" python -B scripts/release.py prepare --cli-only --output build/bin/candidates/cross
       - name: Exercise the packaged source outside the checkout
         if: runner.os == 'Linux' && github.event_name == 'workflow_dispatch' && inputs.prepare_candidate
         run: |
-          unzip -q build/bin/candidate/*-source.zip -d "$RUNNER_TEMP/source"
+          unzip -q build/bin/candidates/native/*-source.zip -d "$RUNNER_TEMP/source"
           cd "$RUNNER_TEMP/source/CrateHop"
           go build -mod=readonly -o "$RUNNER_TEMP/cratehop" ./cmd/cratehop
           "$RUNNER_TEMP/cratehop" plan --file examples/images.txt --json
           make planner
-      - name: Store candidates for manual review
+      - name: Keep platform inputs for the assembly job
         if: github.event_name == 'workflow_dispatch' && inputs.prepare_candidate
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: CrateHop-${{ runner.os }}-${{ runner.arch }}-${{ github.sha }}
-          path: build/bin/candidate/
+          path: build/bin/candidates/
+          if-no-files-found: error
+          retention-days: 2
+          overwrite: true
+
+  assemble:
+    name: Verify the complete download set
+    if: github.event_name == 'workflow_dispatch' && inputs.prepare_candidate
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          pattern: CrateHop-*-${{ github.sha }}
+          path: inputs
+      - name: Assemble the six verified candidates from this commit
+        run: |
+          version=$(python3 -B scripts/release.py check)
+          python3 -B scripts/release.py assemble inputs/*/{native,cross} \
+            --tag "v$version" --commit "$GITHUB_SHA" --output downloads
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: Downloads-${{ github.sha }}
+          path: downloads/
           if-no-files-found: error
           retention-days: 14
+          overwrite: true

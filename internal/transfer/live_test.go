@@ -118,37 +118,45 @@ func TestLiveDocker(t *testing.T) {
 	}
 	t.Log("gzip stream over SSH: docker load and inspection passed")
 
-	// Interrupt the archive at a non-block boundary. Run the actual shell
-	// commands locally and remove the generated tag before loading it back.
-	receiver := &liveReceiver{dir: dir, run: run, tag: tag}
-	m := newTestManager(d)
-	m.sshFactory = func(context.Context, sshclient.Config, *logger.Logger) (SSHClient, error) {
-		receiver.connections++
-		return receiver, nil
+	// Exercise the reconnect limit at non-block boundaries with and without
+	// compression. Remove the tag before each load and check actual bytes sent.
+	for _, tc := range []struct {
+		gzip  bool
+		drops []int64
+	}{
+		{false, []int64{1048589}},
+		{true, []int64{513, 3<<20 + 17}},
+	} {
+		receiver := &liveReceiver{dir: dir, run: run, tag: tag, drops: tc.drops}
+		m := newTestManager(d)
+		m.sshFactory = func(context.Context, sshclient.Config, *logger.Logger) (SSHClient, error) {
+			receiver.connections++
+			return receiver, nil
+		}
+		opts := models.TransferOptions{Resume: true, Compress: tc.gzip, RemotePath: dir, CleanupAfterLoad: true}
+		transfer(m, defaultSSHConfig(), opts)
+		if receiver.connections != len(tc.drops)+1 || receiver.sent != receiver.size || receiver.size < size {
+			t.Fatalf("unexpected resume: %+v", receiver)
+		}
+		if files, err := os.ReadDir(dir); err != nil || len(files) != 0 {
+			t.Fatalf("archive cleanup: %v %v", files, err)
+		}
+		t.Logf("gzip=%t, interrupted at %v, sent %d bytes total, image ID and rootfs match", tc.gzip, tc.drops, receiver.sent)
 	}
-	transfer(m, defaultSSHConfig(), models.TransferOptions{Resume: true, RemotePath: dir, CleanupAfterLoad: true})
-	if receiver.connections != 2 || receiver.sent != receiver.size || receiver.size < size {
-		t.Fatalf("unexpected resume: %+v", receiver)
-	}
-	if files, err := os.ReadDir(dir); err != nil || len(files) != 0 {
-		t.Fatalf("archive cleanup: %v %v", files, err)
-	}
-	t.Logf("resumed after %d bytes, sent %d bytes in total, image ID and rootfs match", dropAfter, receiver.sent)
 }
-
-const dropAfter = 1048589
 
 type liveReceiver struct {
 	localReceiver
 	dir, tag    string
 	connections int
+	drops       []int64
 	size        int64
 	run         func(io.Reader, ...string) (string, error)
 }
 
 func (s *liveReceiver) ExecuteStream(cmd string, input io.Reader) (string, error) {
-	if s.connections == 1 {
-		s.failAt = dropAfter
+	if s.connections <= len(s.drops) {
+		s.failAt = s.drops[s.connections-1] - s.sent
 		out, err := s.localReceiver.ExecuteStream(cmd, input)
 		if err == errInterrupted {
 			return out, io.EOF

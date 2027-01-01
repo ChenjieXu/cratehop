@@ -302,3 +302,23 @@ func TestBatchRejectsEmptyOrRepeatedFile(t *testing.T) {
 		}
 	}
 }
+
+func TestReporterExplainsUploadFailuresWithoutRemoteDetails(t *testing.T) {
+	for _, tc := range []struct{ message, hint string }{
+		{"upload file: scp handshake: EOF", "scp"},
+		{"upload file: scp header (code 1): private path", "directory"},
+		{"verified upload: command failed (sha256sum or shasum required)", "sha256sum"},
+		{"verified upload: resume directory busy", "active"},
+		{"verified upload: exit status 1 (archive checksum mismatch)", "verification failed"},
+		{"verified upload: exit status 1 (unsafe resume directory)", "directory"},
+	} {
+		t.Run(tc.hint, func(t *testing.T) {
+			var buf bytes.Buffer
+			r := reporter{out: &buf}
+			r.EmitTaskFailed(events.TaskFailedData{ImageName: "alpine:latest", Error: tc.message + " private.example"})
+			if strings.Contains(buf.String(), "private") || !strings.Contains(buf.String(), tc.hint) {
+				t.Errorf("unexpected diagnostic %q", buf.String())
+			}
+		})
+	}
+}

@@ -26,6 +26,7 @@ The [offline example](https://github.com/ChenjieXu/cratehop/blob/main/examples/i
 | SSH fails | Use `cratehop hosts` to select a unique saved ID. Check the SSH account, port and key path. Encrypted private-key prompts are unsupported. For an unknown or changed server key, stop and verify **Preview key** with the administrator through a separate channel. An explicit fingerprint takes precedence over `~/.ssh/known_hosts`. |
 | `remote inventory unavailable` | No images were sent. Use the same account to run `docker images` on the destination. Check permissions, shell startup output and the 4 MiB output limit, then refresh and retry. Turning off skip can replace existing tags. |
 | SSH works but Docker fails | Check `docker info` on the destination as the same user and confirm Docker is on the noninteractive PATH. Desktop **Test Connection** checks direct access. Only archive mode allows sudo fallback. The account still needs direct write access to the archive directory. |
+| Upload fails after SSH login | For ordinary archive transfers, check `command -v scp` in a noninteractive SSH session and confirm the account can write to the selected directory. For `--resume`, check `command -v sha256sum` or `command -v shasum` and wait for any active upload. A stream needs direct Docker access. |
 
 ### Recover without losing data
 
@@ -63,6 +64,7 @@ cratehop doctor
 | SSH 连接失败 | 用 `cratehop hosts` 找到唯一的主机 ID，核对账号、端口和私钥路径。暂不支持交互输入私钥口令。主机密钥未知或变化时先停止连接，使用“预览指纹”，通过独立渠道向管理员核验。手动配置的指纹优先于 `~/.ssh/known_hosts`。 |
 | `remote inventory unavailable` | 本批未发送。用相同账号在目标机执行 `docker images`，检查权限、终端启动时的额外输出，以及清单是否超出 4 MiB。修复后刷新并重试。关闭「跳过已有」可能替换同名标签。 |
 | SSH 正常但 Docker 不可用 | 用同一账号在目标机执行 `docker info`，确认非交互式终端的 PATH 可以找到 Docker。桌面端“测试连接”检查直接访问权限。仅归档模式可尝试 sudo，归档目录仍需当前账号直接可写。 |
+| SSH 登录后上传失败 | 普通归档上传需要在非交互式 SSH 会话里执行 `command -v scp`，并确认目标目录可写。使用 `--resume` 时检查 `command -v sha256sum` 或 `command -v shasum`，同一归档仍在上传时请等待。流式传输需要当前账号能直接访问 Docker。 |
 
 ### 中断与配置恢复
 

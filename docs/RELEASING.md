@@ -26,21 +26,21 @@ Use `make candidate CANDIDATE_DIR=build/bin/another-review` for a new run. The M
 | `*-cli-<os>-<arch>.zip` | Terminal executable, examples, manuals and notices for the CLI's Go dependency graph. |
 | `*-planner.html` | Standalone browser tool containing the Go parser, runtime, examples and notices. Open it directly in a WebAssembly-enabled browser. |
 | `*-source.zip` | Git archive of the recorded commit. Its paths are compared with the complete committed file list during packaging. |
-| `release.json` | Version, source commit, target, package mode and SHA-256 digests. |
+| `release.json` | Version, source commit, build origin, target, package mode and SHA-256 digests. |
 | `SHA256SUMS` | Digests for each artifact and `release.json`. Keep this set together. |
 
 The verifier checks the exact file set, hashes, metadata and required archive entries. Keep extracted files and review notes in a separate directory. Compare the recorded commit with a trusted checkout. Anyone able to replace all the files could regenerate the checksums. Verify the source of the release separately.
 
 ## Build only the CLI
 
-This needs Git, Go and Python. Run from a clean checkout. Use the same `verify` command for cross-compiled packages. Run the executable on its target OS before claiming support.
+This needs Git, Go and Python. Run from a clean checkout. Use the same `verify` command for cross-compiled packages. The verifier reads the packaged Mach-O, ELF or PE machine field and checks the owner execute bit on Unix. It does not run downloaded files. Run the executable on its target OS before claiming support.
 
 ```sh
 GOOS=linux GOARCH=amd64 python3 -B scripts/release.py prepare --cli-only --output build/bin/linux-amd64
 python3 -B scripts/release.py verify build/bin/linux-amd64
 ```
 
-Use `darwin`, `linux` or `windows` with `amd64` or `arm64`. Desktop builds run on the native target. For the browser alone use `make planner`. The file under `docs/` is its source template.
+Use `darwin`, `linux` or `windows` with `amd64` or `arm64`. Desktop builds run on the native target. For the browser alone use `make planner`. Release tests run an offline file import and recovery check when Chrome or Chromium is on PATH. Set `CHROME_BIN` to select another Chrome executable. The file under `docs/` is its source template.
 
 ## Verify before publication
 
@@ -49,7 +49,25 @@ Use `darwin`, `linux` or `windows` with `amd64` or `arm64`. Desktop builds run o
 - Follow [the Docker and SSH verification procedure](architecture.md#verification) on disposable hosts. Include interrupted resume, failed host identity checks, skip behavior and post-load cleanup. Record exactly which systems ran the tests.
 - Inspect archives and repository history for credentials, personal data and machine-specific paths. Review the [security policy](https://github.com/ChenjieXu/cratehop/blob/main/.github/SECURITY.md), owner, support contact, license, artifact signing and release notes. If signing changes any bytes, generate and verify a fresh set of evidence for those final artifacts.
 
-On GitHub, [CI](https://github.com/ChenjieXu/cratehop/blob/main/.github/workflows/ci.yml) runs checks and builds on three host systems. Manual dispatch can request `prepare_candidate` to upload review artifacts for 14 days. A separate `live_docker` option runs the Linux local-engine check. The workflow has read-only repository permissions and creates no release, tag or deployment.
+On GitHub, [CI](https://github.com/ChenjieXu/cratehop/blob/main/.github/workflows/ci.yml) runs checks and builds on three host systems. Select `prepare_candidate` on manual dispatch to assemble a complete set. A separate `live_docker` option runs the Linux local-engine check. The workflow has read-only repository permissions and creates no release, tag or deployment.
+
+## Assemble a review set
+
+On manual dispatch, each OS builds a native desktop and CLI plus a CLI for the other architecture. The Linux job also builds from the extracted source. The assembly job checks all six candidates against the same version and commit before collecting the downloads. It uses the Linux x64 planner and source ZIP to avoid choosing between platform builds by download order.
+
+Keep the **Downloads-&lt;commit&gt;** artifact for review. It expires after 14 days. The three intermediate workflow artifacts expire after two days. If they have expired, rerun all build jobs. Never combine candidates from different commits.
+
+To rehearse locally, download the three platform artifacts and extract each into its own directory below `inputs/`. Each contains `native/` and `cross/`. From the **same clean commit**, use Bash and a fresh output directory.
+
+```bash
+version=$(python3 -B scripts/release.py check)
+commit=$(git rev-parse HEAD)
+python3 -B scripts/release.py assemble inputs/*/{native,cross} \
+  --tag "v$version" --commit "$commit" --output downloads
+python3 -B scripts/release.py verify-release downloads --tag "v$version" --commit "$commit"
+```
+
+The tag is an expected name only. These commands create no tag or public release. Review the 13 files inside `downloads/` individually. Do not publish the outer workflow artifact or the single-platform candidate manifests. Each new asset records its build target and either the GitHub Actions run or a local build. Older candidates without origin metadata are marked `unknown`. Keep the workflow run link with your review notes. Smoke-test each cross-built CLI on its target system.
 
 ## Verify public downloads
 

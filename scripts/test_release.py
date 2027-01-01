@@ -24,10 +24,42 @@ class CandidateTests(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.folder = Path(temp.name)
         self.archive = self.folder / "CrateHop-0.3.0-cli-linux-amd64.zip"
+        self.write_cli()
+
+    def write_cli(self, header=None, mode=0o755, missing=None):
+        if header is None:
+            header = b"\x7fELF\x02\x01\x01" + bytes(11) + b"\x3e\0" + bytes(44)
         with zipfile.ZipFile(self.archive, "w") as z:
-            for item in ("LICENSE", "ThirdPartyNotices.txt", "examples/images.txt", "cratehop"):
-                z.writestr(item, "fixture")
+            for item in ("LICENSE", "ThirdPartyNotices.txt", *release.CLI_FILES):
+                if item != missing:
+                    z.writestr(item, "fixture")
+            if missing != "cratehop":
+                entry = zipfile.ZipInfo("cratehop")
+                entry.external_attr = (0o100000 | mode) << 16
+                z.writestr(entry, header)
         release.record(self.folder, "0.3.0", "1" * 40, "linux-amd64", True)
+
+    def test_binary_target_matches_package_even_after_rehashing(self):
+        # An ARM64 machine field in a package advertised as Linux x86-64.
+        arm = b"\x7fELF\x02\x01\x01" + bytes(11) + b"\xb7\0" + bytes(44)
+        for header, mode in ((arm, 0o755), (b"broken", 0o755), (None, 0o644)):
+            with self.subTest(mode=mode), self.assertRaises(ValueError):
+                self.write_cli(header, mode)
+                release.verify(self.folder)
+
+    def test_cross_target_headers(self):
+        mac = b"\xcf\xfa\xed\xfe\x0c\0\0\x01" + bytes(56)
+        win = b"MZ" + bytes(58) + b"\x40\0\0\0PE\0\0\x64\x86" + bytes(20)
+        for target, header, other in (("darwin-arm64", mac, "darwin-amd64"),
+                                      ("windows-amd64", win, "windows-arm64")):
+            with zipfile.ZipFile(self.archive, "w") as z:
+                entry = zipfile.ZipInfo("app")
+                entry.external_attr = 0o100755 << 16
+                z.writestr(entry, header)
+            with zipfile.ZipFile(self.archive) as z:
+                release.check_binary(z, "app", target)
+                with self.assertRaisesRegex(ValueError, "target"):
+                    release.check_binary(z, "app", other)
 
     def test_valid(self):
         release.verify(self.folder)
@@ -46,19 +78,17 @@ class CandidateTests(unittest.TestCase):
             release.verify(self.folder)
 
     def test_zip_layout(self):
-        for missing in ("LICENSE", "cratehop", "ThirdPartyNotices.txt", "examples/images.txt"):
-            with zipfile.ZipFile(self.archive, "w") as z:
-                for f in ("LICENSE", "cratehop", "ThirdPartyNotices.txt", "examples/images.txt"):
-                    if f != missing:
-                        z.writestr(f, "fixture")
-            with self.assertRaises(ValueError):
-                release.check_archive(self.archive, "cli", "linux")
+        for missing in ("LICENSE", "cratehop", "ThirdPartyNotices.txt", "examples/images.txt",
+                        "examples/invalid.txt", "docs/cli.md"):
+            self.write_cli(missing=missing)
+            with self.subTest(missing=missing), self.assertRaisesRegex(ValueError, "missing"):
+                release.verify(self.folder)
 
     def test_untrusted_archive_path(self):
         with zipfile.ZipFile(self.archive, "a") as z:
             z.writestr("../bad", "x")
         with self.assertRaises(ValueError):
-            release.check_archive(self.archive, "cli", "linux")
+            release.check_archive(self.archive, "cli", "linux-amd64")
 
     def test_release_metadata(self):
         self.assertRegex(release.source_version(), r"^\d+\.\d+\.\d+$")
@@ -185,6 +215,14 @@ class PublishedTests(unittest.TestCase):
         self.commit = self.report["commit"] = "c" * 40
         with self.assertRaisesRegex(ValueError, "Source"):
             self.verify()
+
+    def test_target_conflicts_with_archive_name(self):
+        for suffix in ("cli-linux-arm64.zip", "source.zip", "planner.html"):
+            asset = self.assets["CrateHop-0.3.0-" + suffix]
+            asset["target"] = "windows-amd64"
+            with self.subTest(suffix=suffix), self.assertRaisesRegex(ValueError, "target"):
+                self.verify()
+            del asset["target"]
 
     def test_changed_size_or_digest(self):
         asset = next(iter(self.assets.values()))

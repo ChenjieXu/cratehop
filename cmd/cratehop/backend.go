@@ -175,6 +175,19 @@ func failureHint(message string) string {
 		return "Check SSH connectivity and credentials."
 	case strings.Contains(message, "checksum mismatch"):
 		return "Archive verification failed. Retry the transfer."
+	case strings.HasPrefix(message, "upload file: scp handshake"):
+		return "Check that scp is available in the remote SSH session."
+	case strings.HasPrefix(message, "upload file:"):
+		return "Check scp, the remote directory permissions and available disk space."
+	case strings.HasPrefix(message, "verified upload:"):
+		switch {
+		case strings.Contains(message, "sha256sum or shasum required"):
+			return "Install sha256sum or shasum on the remote host to use --resume."
+		case strings.Contains(message, "resume directory busy"):
+			return "Wait for the active upload to finish before retrying."
+		default:
+			return "Check remote directory permissions, disk space and checksum tools."
+		}
 	case strings.Contains(message, "remote docker load"):
 		return "Check remote Docker access and disk space."
 	case strings.Contains(message, "pull image"):

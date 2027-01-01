@@ -23,6 +23,8 @@ CLI_FILES = (
     "docs/cli.md", "docs/architecture.md", "docs/troubleshooting.md",
     ".github/SECURITY.md", ".github/ISSUE_TEMPLATE/bug_report.md",
 )
+DESKTOP_TARGETS = ("darwin-arm64", "linux-amd64", "windows-amd64")
+CLI_TARGETS = DESKTOP_TARGETS + ("darwin-amd64", "linux-arm64", "windows-arm64")
 TARGET = r"(darwin|windows|linux)-(arm64|amd64)"
 VERSION = r"[0-9]+\.[0-9]+\.[0-9]+"
 
@@ -55,7 +57,30 @@ def check_bundle_version(plist, version):
         raise ValueError("Application version mismatch")
 
 
-def check_archive(path, kind, system, version=None):
+def check_binary(z, name, target):
+    """Inspect machine fields of our 64-bit packages without executing them."""
+    with z.open(name) as stream:
+        header = stream.read(4096)
+    actual = None
+    if len(header) >= 64:
+        if header.startswith(b"\x7fELF\x02\x01"):  # ELF64, little-endian
+            actual = {62: "linux-amd64", 183: "linux-arm64"}.get(int.from_bytes(header[18:20], "little"))
+        elif header.startswith(b"\xcf\xfa\xed\xfe"):  # Mach-O 64, little-endian
+            cpu = int.from_bytes(header[4:8], "little")
+            actual = {0x01000007: "darwin-amd64", 0x0100000C: "darwin-arm64"}.get(cpu)
+        elif header.startswith(b"MZ"):
+            pe = int.from_bytes(header[60:64], "little")
+            if pe >= 64 and header[pe:pe + 4] == b"PE\0\0":
+                machine = int.from_bytes(header[pe + 4:pe + 6], "little")
+                actual = {0x8664: "windows-amd64", 0xAA64: "windows-arm64"}.get(machine)
+    if actual != target:
+        raise ValueError(f"Unexpected binary target for {name}: expected {target}, found {actual}")
+    if not target.startswith("windows-") and not (z.getinfo(name).external_attr >> 16) & 0o100:
+        raise ValueError(f"Missing execute permission for {name}")
+
+
+def check_archive(path, kind, target, version=None):
+    system = target.partition("-")[0]
     exe = "cratehop.exe" if system == "windows" else "cratehop"
     required = {"LICENSE", "ThirdPartyNotices.txt"}
     if kind == "source":
@@ -64,9 +89,11 @@ def check_archive(path, kind, system, version=None):
                     "internal/parser/manifest.go", "cmd/planner/main_js.go", "wails.json",
                     "frontend/src/main.ts", "scripts/release.py", "Makefile", "frontend/package-lock.json")}
     elif kind == "cli":
-        required.update((exe, "examples/images.txt"))
+        required.update((exe, "examples/images.txt", "examples/invalid.txt", "docs/cli.md"))
     else:
-        required.add("CrateHop.app/Contents/MacOS/cratehop" if system == "darwin" else exe)
+        if system == "darwin":
+            exe = "CrateHop.app/Contents/MacOS/cratehop"
+        required.add(exe)
     with zipfile.ZipFile(path) as z:
         names = z.namelist()
         if len(names) != len(set(names)) or z.testzip() is not None:
@@ -78,6 +105,8 @@ def check_archive(path, kind, system, version=None):
         for name in required:
             if name not in names or not z.getinfo(name).file_size:
                 raise ValueError(f"{path.name} missing {name}")
+        if kind != "source":
+            check_binary(z, exe, target)
         if kind == "desktop" and system == "darwin":
             check_bundle_version(z.read("CrateHop.app/Contents/Info.plist"), version)
 
@@ -103,8 +132,15 @@ def digest(path):
 
 def record(folder, version, revision, target, cli_only):
     files = expected(version, target, cli_only)
-    evidence = dict(version=version, commit=revision, target=target, cli_only=cli_only,
+    run_id = os.environ.get("GITHUB_RUN_ID", "")
+    repo = os.environ.get("GITHUB_REPOSITORY", "")
+    build = f"https://github.com/{repo}/actions/runs/{run_id}" if run_id.isdecimal() and repo else "local"
+    evidence = dict(version=version, commit=revision, target=target, cli_only=cli_only, build=build,
                     sha256={name: digest(folder / name) for name in sorted(files)})
+    write_manifests(folder, evidence, files)
+
+
+def write_manifests(folder, evidence, files):
     meta = folder / "release.json"
     meta.write_bytes((json.dumps(evidence, indent=2) + "\n").encode())
     (folder / "SHA256SUMS").write_bytes(checksums(folder, files))
@@ -122,6 +158,43 @@ def verify(folder):
         raise ValueError("Invalid source revision or package mode")
     files = expected(report["version"], report["target"], report["cli_only"])
     verify_files(folder, files, report["sha256"])
+    if not report["cli_only"]:
+        check_source_commit(folder, report["version"], report["commit"])
+    return report
+
+
+def check_source_commit(folder, version, commit):
+    with zipfile.ZipFile(folder / f"CrateHop-{version}-source.zip") as source:
+        if source.comment != commit.encode():
+            raise ValueError("Source ZIP commit mismatch")
+
+
+def assemble(candidates, destination, tag, commit):
+    """Combine already built artifacts. Do not rebuild or execute their contents."""
+    assets = {}
+    seen = set()
+    for folder in candidates:
+        report = verify(folder)
+        target = report["target"]
+        if target in seen or report["commit"] != commit or "v" + report["version"] != tag:
+            raise ValueError(f"Duplicate target or inconsistent candidate: {target}")
+        if report["cli_only"] != (target not in DESKTOP_TARGETS):
+            raise ValueError(f"Wrong package mode for {target}")
+        seen.add(target)
+        for name, checksum in report["sha256"].items():
+            # Only use the source ZIP and planner exercised by the Linux job.
+            if name.endswith(("-source.zip", "-planner.html")) and target != "linux-amd64":
+                continue
+            output = destination / name
+            shutil.copyfile(folder / name, output)
+            assets[name] = {"size": output.stat().st_size, "sha256": checksum, "target": target,
+                            "build": report.get("build", "unknown")}
+    if seen != set(CLI_TARGETS):
+        raise ValueError("Missing release targets: " + ", ".join(sorted(set(CLI_TARGETS) - seen)))
+    manifest = dict(repository="ChenjieXu/cratehop", tag=tag, version=tag[1:], commit=commit,
+                    assets=dict(sorted(assets.items())))
+    write_manifests(destination, manifest, assets)
+    verify_release(destination, tag, commit)
 
 
 def verify_release(folder, tag, commit):
@@ -136,20 +209,22 @@ def verify_release(folder, tag, commit):
             "ChenjieXu/cratehop", tag, v, commit):
         raise ValueError("Release metadata does not match the selected tag")
     files = {}
-    for target in ("darwin-arm64", "linux-amd64", "windows-amd64"):
-        files.update(expected(v, target, False))
-    for target in ("darwin-amd64", "linux-arm64", "windows-arm64"):
-        files.update(expected(v, target, True))
+    targets = {}
+    for target in CLI_TARGETS:
+        for name, kind in expected(v, target, target not in DESKTOP_TARGETS).items():
+            files[name] = kind
+            targets[name] = "linux-amd64" if kind in ("source", "planner") else target
     assets = report["assets"]
     if set(assets) != set(files):
         raise ValueError("Incomplete release matrix")
     for name in files:
+        # The first public release predates per-file target metadata.
+        if assets[name].get("target", targets[name]) != targets[name]:
+            raise ValueError(f"Unexpected build target for {name}")
         if assets[name]["size"] != (folder / name).stat().st_size:
             raise ValueError(f"Unexpected size for {name}")
     verify_files(folder, files, {name: assets[name]["sha256"] for name in files})
-    with zipfile.ZipFile(folder / f"CrateHop-{v}-source.zip") as source:
-        if source.comment != commit.encode():
-            raise ValueError("Source ZIP commit mismatch")
+    check_source_commit(folder, v, commit)
 
 
 def verify_files(folder, files, hashes):
@@ -165,7 +240,7 @@ def verify_files(folder, files, hashes):
             if "WebAssembly.instantiate" not in text or "@@WASM_BASE64@@" in text:
                 raise ValueError("Unbuilt planner")
         else:
-            parts = name.split("-")
+            parts = Path(name).stem.split("-", 3)
             check_archive(folder / name, kind, parts[3] if kind != "source" else "", parts[1])
 
 
@@ -274,8 +349,12 @@ def main():
     commands.add_parser("verify").add_argument("folder", type=Path)
     public = commands.add_parser("verify-release")
     public.add_argument("folder", type=Path)
-    public.add_argument("--tag", required=True)
-    public.add_argument("--commit", required=True)
+    bundle = commands.add_parser("assemble")
+    bundle.add_argument("candidates", type=Path, nargs="+")
+    bundle.add_argument("--output", type=Path, required=True)
+    for command in (public, bundle):
+        command.add_argument("--tag", required=True)
+        command.add_argument("--commit", required=True)
     opts = ap.parse_args()
     try:
         if opts.command == "verify":
@@ -292,7 +371,10 @@ def main():
             with tempfile.TemporaryDirectory(dir=folder.parent) as tmp:
                 stage = Path(tmp) / "artifacts"
                 stage.mkdir()
-                prepare(stage, opts.cli_only)
+                if opts.command == "assemble":
+                    assemble(opts.candidates, stage, opts.tag, opts.commit)
+                else:
+                    prepare(stage, opts.cli_only)
                 stage.rename(folder)
     except (OSError, ValueError, KeyError, TypeError, zipfile.BadZipFile, subprocess.SubprocessError) as err:
         ap.error(str(err))
